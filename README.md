@@ -33,16 +33,6 @@ NumPy
 
 PyTorch
 
-  📂 Project Structure
-
-Intelligent-Traffic-Surveillance-System/
-│
-├── traffic_surv.py
-├── README.md
-├── requirements.txt
-├── .gitignore
-└── sample_video/
-
   ⚙ Installation
   
 Step 1: Clone the repository
