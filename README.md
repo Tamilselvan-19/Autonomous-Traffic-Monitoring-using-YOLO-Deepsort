@@ -1,76 +1,82 @@
-🚀 Intelligent Traffic Surveillance System
+## 2. Autonomous-Traffic-Monitoring-using-YOLO-Deepsort
 
-  🧠 Project Description
+---
 
-This project is an AI-based real-time traffic monitoring system that detects, tracks, and analyzes vehicles using deep learning. It uses YOLOv8 for object detection and DeepSORT for tracking vehicles across video frames. The system provides vehicle counting, direction analysis, and approximate speed estimation, which are useful for smart city and intelligent transportation applications.
+# 🚦 Intelligent Traffic Surveillance System
 
-  🎯 Motivation
+A real-time AI-powered traffic monitoring system that detects, tracks, and analyzes vehicles using deep learning. Built with YOLOv8 for object detection and DeepSORT for multi-object tracking.
 
-Traffic congestion and road safety are major challenges in modern cities. Traditional surveillance systems require manual monitoring, which is inefficient. This project demonstrates how computer vision and deep learning can automate traffic monitoring and improve safety and efficiency.
+## 🎯 Motivation
 
-  🚀 Features
+Traffic congestion and road safety are major challenges in modern cities. Traditional surveillance systems require manual monitoring, which is inefficient. This project demonstrates how computer vision and deep learning can automate traffic monitoring to improve safety and efficiency.
 
-✔ Real-time vehicle detection
-✔ Multi-object tracking
-✔ Unique ID for each vehicle
-✔ Vehicle counting
-✔ Direction detection
-✔ Speed estimation (approximate)
-✔ Supports video and webcam input
-✔ Scalable for smart city applications
- 
-   🛠 Technologies Used
+## ✨ Features
 
-Python
+- ✅ Real-time vehicle detection
+- ✅ Multi-object tracking with unique IDs per vehicle
+- ✅ Vehicle counting
+- ✅ Direction detection (entry/exit)
+- ✅ Approximate speed estimation
+- ✅ Supports video file and webcam input
+- ✅ Scalable for smart city applications
 
-OpenCV
+## 🛠️ Tech Stack
 
-YOLOv8 by Ultralytics
+| Technology | Purpose |
+|---|---|
+| Python | Core language |
+| YOLOv8 (Ultralytics) | Object detection |
+| DeepSORT | Multi-object tracking |
+| OpenCV | Video processing |
+| PyTorch | Deep learning backend |
+| NumPy | Numerical operations |
 
-DeepSORT
+## 📁 Project Structure
 
-NumPy
+```
+Autonomous-Traffic-Monitoring-using-YOLO-Deepsort/
+├── traffic_surv.py      # Main surveillance script
+├── violations/          # Detected violation snapshots
+├── .gitignore
+└── README.md
+```
 
-PyTorch
+## ⚙️ Installation
 
-  ⚙ Installation
-  
-Step 1: Clone the repository
-git clone https://github.com/your-username/Intelligent-Traffic-Surveillance-System.git
+```bash
+# Step 1: Clone the repository
+git clone https://github.com/Tamilselvan-19/Autonomous-Traffic-Monitoring-using-YOLO-Deepsort.git
+cd Autonomous-Traffic-Monitoring-using-YOLO-Deepsort
 
-Step 2: Navigate to project folder
-cd Intelligent-Traffic-Surveillance-System
-
-Step 3: Install dependencies
+# Step 2: Install dependencies
 pip install -r requirements.txt
+```
 
-  ▶ Usage
+## ▶️ Usage
 
-Run the system:
-
+```bash
 python traffic_surv.py
+```
 
+Press **Q** to stop the program.
 
-Press Q to stop the program.
+## 💡 Note
 
-  📊 Results
+Large files such as YOLO model weights and video inputs are **not included** in the repository. Please download the YOLOv8 weights separately from [Ultralytics](https://github.com/ultralytics/ultralytics) before running.
 
-The system successfully detects and tracks multiple vehicles in real time and provides analytics such as traffic density and vehicle movement. This demonstrates the potential of deep learning in building intelligent traffic systems.
+## 🔮 Future Improvements
 
+- Accurate speed calculation using camera calibration
+- Helmet and seatbelt detection
+- License plate recognition
+- Traffic rule violation detection
+- Cloud-based analytics dashboard
+- Edge AI deployment (Jetson Nano, Raspberry Pi)
 
-  Future Improvements
+## 🤝 Contributing
 
-🔹 Accurate speed calculation using camera calibration
-🔹 Helmet and seatbelt detection
-🔹 License plate recognition
-🔹 Traffic rule violation detection
-🔹 Cloud-based dashboard
-🔹 Edge AI deployment
+Contributions and suggestions are welcome! Feel free to open an issue or submit a pull request.
 
-  💡 Note
+---
 
-Large files such as model weights and videos are not included in the repository. Please download YOLO weights separately when running the project.
-
-  🤝 Contribution
-
-Contributions and suggestions are welcome.
+---
