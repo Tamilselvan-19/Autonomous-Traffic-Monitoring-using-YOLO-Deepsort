@@ -1,8 +1,4 @@
-## 2. Autonomous-Traffic-Monitoring-using-YOLO-Deepsort
-
----
-
-# 🚦 Intelligent Traffic Surveillance System
+# 🚦 Autonomous Traffic Surveillance System
 
 A real-time AI-powered traffic monitoring system that detects, tracks, and analyzes vehicles using deep learning. Built with YOLOv8 for object detection and DeepSORT for multi-object tracking.
 
