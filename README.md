@@ -37,12 +37,12 @@ The system requires **no cloud APIs** and runs entirely on local hardware with a
 |---|---|
 | 🚗 **Real-Time Detection** | YOLOv8 detects cars, trucks, bikes, buses per frame |
 | 🔢 **Unique Vehicle IDs** | DeepSORT assigns and maintains consistent IDs across frames |
-| 🧮 **Vehicle Counting** | Automatic count of vehicles crossing a defined line |
-| 🧭 **Direction Detection** | Detects vehicle movement direction (up/down/left/right) |
-| ⚡ **Speed Estimation** | Approximate speed based on pixel displacement per frame |
-| 📹 **Multi-Input Support** | Works with video files and live webcam streams |
+| 🧮 **Vehicle Counting** | Unique confirmed vehicles seen, shown live in the HUD |
+| 🧭 **Direction Detection** | Dominant-axis direction per vehicle (up/down/left/right) |
+| ⚡ **Speed Estimation** | Camera-relative px/s from pixel displacement × FPS, EMA-smoothed |
+| 📹 **Multi-Input Support** | Works with video files, webcams, and stream URLs (`--source`) |
 | 🏙️ **Smart City Ready** | Scalable architecture for real-world deployment |
-| 🖼️ **Violation Snapshots** | Saves frames of detected violations to `violations/` folder |
+| 🖼️ **Violation Snapshots** | Optional (off by default): one JPEG per flagged track to `violations/` |
 
 ---
 
@@ -70,10 +70,10 @@ Video Input (File / Webcam)
          │
          ▼
   Analytics Engine
-  ├──► Vehicle Counter (crossing line)
-  ├──► Direction Detector (entry/exit)
-  ├──► Speed Estimator (px/frame → km/h)
-  └──► Violation Logger (snapshot save)
+  ├──► Vehicle Counter (unique vehicles seen)
+  ├──► Direction Detector (dominant axis)
+  ├──► Speed Estimator (px/frame × FPS → px/s, EMA-smoothed)
+  └──► Violation Logger (optional snapshot, once per flagged track)
          │
          ▼
   Annotated Output Video / Display
@@ -142,9 +142,22 @@ python traffic_surv.py
 # Run on a video file
 python traffic_surv.py --source path/to/video.mp4
 
-# Run on webcam
+# Run on webcam (default)
 python traffic_surv.py --source 0
+
+# Faster on weak hardware: detect every 2nd frame, track in between
+python traffic_surv.py --source traffic.mp4 --detect-every 2
+
+# Headless benchmark (no window/annotation overhead, prints stats)
+python traffic_surv.py --source traffic.mp4 --no-display --max-frames 300
+
+# Save one snapshot per overspeeding / wrong-direction vehicle
+python traffic_surv.py --source traffic.mp4 --speed-limit 600 --expected-direction UP
 ```
+
+All flags: `python traffic_surv.py --help`. Speeds are in px/s (camera-relative —
+calibrate with `--speed-limit` for your viewpoint). Violation snapshots are
+**off by default** and taken at most once per vehicle.
 
 The output window displays:
 - Bounding boxes with vehicle class labels
@@ -159,7 +172,9 @@ The output window displays:
 ```
 Autonomous-Traffic-Monitoring-using-YOLO-Deepsort/
 ├── traffic_surv.py       # Main surveillance script
-├── violations/           # Auto-saved violation snapshots
+├── requirements.txt
+├── tests/                # Unit tests for the pure helpers (no ML stack needed)
+├── violations/           # Optional violation snapshots (git-ignored frames)
 ├── .gitignore
 └── README.md
 ```
@@ -170,11 +185,23 @@ Autonomous-Traffic-Monitoring-using-YOLO-Deepsort/
 
 | Metric | Description |
 |---|---|
-| **Detection FPS** | Real-time at 20–30 FPS on GPU |
-| **Vehicle Classes** | Car, Truck, Bus, Motorbike, Bicycle |
+| **Detection FPS** | Hardware-dependent — measure locally with `--no-display --max-frames 300` |
+| **Vehicle Classes** | Car, Truck, Bus, Motorcycle, Bicycle (COCO ids) |
 | **Tracking Accuracy** | Consistent IDs with DeepSORT Re-ID features |
-| **Speed Estimate** | Approximate km/h based on pixel-per-frame displacement |
-| **Violation Logs** | Saved as timestamped PNG in `violations/` |
+| **Speed Estimate** | Camera-relative px/s (displacement × FPS ÷ frame gap), EMA-smoothed |
+| **Violation Logs** | Optional; one JPEG per flagged track in `violations/` |
+
+### Performance tuning
+
+- `--detect-every 2|3` — biggest CPU win: detector (and DeepSORT embedding)
+  run on a subset of frames while the tracker coasts between detections.
+- `--imgsz 416` and `yolov8n.pt` (default) — smaller input, faster inference.
+- FP16 is enabled automatically on CUDA; force with `--half` / `--no-half`,
+  or pin inference with `--device 0` / `--device cpu`.
+- Vehicle class filtering happens inside Ultralytics (`classes=[...]`) and
+  boxes are transferred in one bulk `boxes.data` conversion per frame.
+- `--no-display` skips annotation entirely when no output video is requested.
+- Live cameras use a 1-frame OpenCV buffer to cut display latency.
 
 ---
 
