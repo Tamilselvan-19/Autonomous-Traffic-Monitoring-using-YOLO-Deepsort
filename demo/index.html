@@ -1,0 +1,582 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Autonomous Traffic Monitoring — Live Demo</title>
+<style>
+  :root{
+    --bg:#0b1220; --panel:#111a2e; --panel2:#16233c; --line:#24365a;
+    --text:#e8eefc; --muted:#93a5c4; --green:#2ee59d; --yellow:#ffd166;
+    --red:#ff5d6c; --cyan:#38bdf8; --accent:#00ffaa;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Segoe UI,system-ui,-apple-system,Arial,sans-serif;background:var(--bg);color:var(--text)}
+  header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:14px 20px;border-bottom:1px solid var(--line);background:linear-gradient(180deg,#0e1830,#0b1220)}
+  h1{font-size:20px;margin:0;display:flex;align-items:center;gap:10px}
+  .live{display:inline-flex;align-items:center;gap:6px;color:#0b1220;background:var(--red);font-size:12px;font-weight:800;letter-spacing:.08em;padding:4px 9px;border-radius:999px}
+  .live i{width:8px;height:8px;border-radius:50%;background:#fff;animation:pulse 1.1s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.25}}
+  .sub{color:var(--muted);font-size:13px;margin-top:4px;max-width:760px}
+  .badge{font-size:12px;border:1px solid var(--line);color:var(--muted);border-radius:999px;padding:6px 10px;background:#0e1830;white-space:nowrap}
+  .badge b{color:var(--yellow)}
+  main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;padding:16px 20px;max-width:1500px;margin:0 auto}
+  @media (max-width:980px){main{grid-template-columns:1fr}}
+  .stage{position:relative;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#1c2b21;box-shadow:0 18px 50px rgba(0,0,0,.45)}
+  canvas#scene{display:block;width:100%;height:auto;aspect-ratio:16/9}
+  .hud{position:absolute;left:12px;top:12px;background:rgba(5,10,20,.78);border:1px solid rgba(255,255,255,.14);border-radius:10px;padding:8px 11px;font-size:12.5px;line-height:1.5;backdrop-filter:blur(3px);pointer-events:none}
+  .hud b{color:var(--green)}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
+  .panel h2{font-size:14px;margin:0 0 10px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+  .stats{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
+  .stat{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px}
+  .stat .v{font-size:22px;font-weight:800}
+  .stat .k{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+  .stat .v.g{color:var(--green)} .stat .v.c{color:var(--cyan)} .stat .v.y{color:var(--yellow)} .stat .v.r{color:var(--red)}
+  label{display:block;font-size:12.5px;color:var(--muted);margin:12px 0 5px}
+  label b{color:var(--text);float:right}
+  input[type=range]{width:100%;accent-color:var(--accent)}
+  select{width:100%;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px}
+  .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+  button{background:#1d2f52;color:var(--text);border:1px solid var(--line);border-radius:9px;padding:9px 13px;cursor:pointer;font-weight:600}
+  button:hover{border-color:var(--cyan)}
+  button.primary{background:#065f46;border-color:#0b8a66}
+  .check{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text);margin-top:12px;cursor:pointer}
+  .check input{accent-color:var(--accent);width:16px;height:16px}
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  th,td{text-align:left;padding:6px 4px;border-bottom:1px solid var(--line)}
+  th{color:var(--muted);font-weight:600;text-transform:uppercase;font-size:10.5px;letter-spacing:.05em}
+  td.fast{color:var(--red);font-weight:700}
+  #spark{width:100%;height:56px;display:block;background:var(--panel2);border:1px solid var(--line);border-radius:10px}
+  #gallery{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  #gallery figure{margin:0;background:var(--panel2);border:1px solid var(--red);border-radius:10px;overflow:hidden}
+  #gallery img{width:100%;display:block}
+  #gallery figcaption{font-size:11.5px;padding:6px 8px;color:var(--muted)}
+  #gallery figcaption b{color:var(--red)}
+  .empty{color:var(--muted);font-size:12.5px;border:1px dashed var(--line);border-radius:10px;padding:10px;text-align:center}
+  .dropzone{display:block;border:2px dashed var(--line);border-radius:12px;padding:18px 14px;text-align:center;cursor:pointer;color:var(--muted);font-size:13px;background:var(--panel2);transition:border-color .15s,background .15s}
+  .dropzone:hover,.dropzone.over{border-color:var(--accent);color:var(--text);background:#12302a}
+  .dropzone b{color:var(--accent);font-size:15px}
+  #videoStatus{font-size:12.5px;color:var(--muted);margin-top:10px;line-height:1.5}
+  #videoStatus.err{color:var(--red)}
+  #videoStatus.ok{color:var(--green)}
+  .pipeline{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;font-size:12.5px}
+  .step{background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:7px 12px}
+  .step b{color:var(--accent)}
+  .arrow{color:var(--muted)}
+  footer{padding:0 20px 20px;max-width:1500px;margin:0 auto;color:var(--muted);font-size:12.5px}
+  code{background:#0e1830;border:1px solid var(--line);border-radius:6px;padding:2px 6px;color:var(--cyan);font-family:Consolas,monospace;font-size:12px}
+  .stack{display:flex;flex-direction:column;gap:16px}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>🚦 Autonomous Traffic Monitoring <span class="live"><i></i>LIVE DEMO</span></h1>
+    <div class="sub">YOLOv8 detection → DeepSORT tracking → speed &amp; direction analytics, simulated live in your browser (top-down junction, left-hand traffic). The real model runs locally — see below.</div>
+  </div>
+  <span class="badge" id="modeBadge">⚠ Simulated feed · <b>not webcam inference</b></span>
+</header>
+
+<main>
+  <section>
+    <div class="stage" id="stage">
+      <canvas id="scene" width="960" height="540" aria-label="Live simulated traffic scene with tracked vehicles"></canvas>
+      <div class="hud" id="hud">FPS: – · Active: – · Seen: –</div>
+    </div>
+    <div class="pipeline" aria-label="Pipeline">
+      <span class="step"><b>1 · YOLOv8</b> detect vehicles</span><span class="arrow">→</span>
+      <span class="step"><b>2 · DeepSORT</b> persistent IDs</span><span class="arrow">→</span>
+      <span class="step"><b>3 · Analytics</b> px/s speed · direction</span><span class="arrow">→</span>
+      <span class="step"><b>4 · Violations</b> snapshot once per track</span>
+    </div>
+    <div class="panel" style="margin-top:16px">
+      <h2>Live tracks</h2>
+      <table>
+        <thead><tr><th>ID</th><th>Class</th><th>Speed</th><th>Direction</th><th>State</th></tr></thead>
+        <tbody id="tracks"><tr><td colspan="5" style="color:var(--muted)">Waiting for detections…</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+
+  <aside class="stack">
+    <div class="panel">
+      <h2>System</h2>
+      <div class="stats">
+        <div class="stat"><div class="v g" id="stFps">–</div><div class="k">FPS (render)</div></div>
+        <div class="stat"><div class="v c" id="stActive">0</div><div class="k">Active tracks</div></div>
+        <div class="stat"><div class="v y" id="stSeen">0</div><div class="k">Unique vehicles</div></div>
+        <div class="stat"><div class="v" id="stStates">0</div><div class="k">Tracked states (bounded)</div></div>
+      </div>
+      <canvas id="spark" width="300" height="56" aria-label="Active vehicle count history"></canvas>
+      <div style="font-size:11.5px;color:var(--muted);margin-top:6px">Active vehicles over time</div>
+
+      <label>Traffic density <b id="densityVal">12 vehicles</b></label>
+      <input type="range" id="density" min="3" max="24" value="12">
+      <label>Overspeed limit <b id="limitVal">420 px/s</b></label>
+      <input type="range" id="limit" min="180" max="650" step="10" value="420">
+      <label>Detector cadence (--detect-every)</label>
+      <select id="detectEvery" aria-label="Detect every N frames">
+        <option value="1" selected>Every frame (1)</option>
+        <option value="2">Every 2nd frame (2)</option>
+        <option value="3">Every 3rd frame (3)</option>
+      </select>
+      <label class="check"><input type="checkbox" id="showLabels" checked> Show labels &amp; trails</label>
+      <label class="check"><input type="checkbox" id="showTentative" checked> Show tentative (unconfirmed) tracks</label>
+      <div class="row">
+        <button id="pauseBtn" class="primary">⏸ Pause</button>
+        <button id="resetBtn">↺ Reset scene</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>📹 Add your video</h2>
+      <label class="dropzone" id="dropzone" for="videoFile">
+        <b>⬆ Upload a traffic video</b><br>
+        or drop it anywhere on the page<br>
+        <span style="font-size:11.5px">MP4 / WebM / MOV · processed locally in your browser, nothing is uploaded to a server</span>
+      </label>
+      <input type="file" id="videoFile" accept="video/*" hidden>
+      <div id="videoStatus">Default simulated demo is running. Upload a video to switch the source — the detector model downloads on first use.</div>
+      <div class="row" id="backRow" style="display:none">
+        <button id="backBtn">↺ Back to default demo</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2 style="color:var(--red)">🚨 Violation snapshots</h2>
+      <div id="gallery"><div class="empty">No overspeeding vehicles yet.<br>Lower the limit slider to trigger one.</div></div>
+    </div>
+  </aside>
+</main>
+
+<footer>
+  Run the real system on your machine:
+  <code>python traffic_surv.py --source 0</code> (webcam) ·
+  <code>python traffic_surv.py --source traffic.mp4 --detect-every 2</code> (faster) ·
+  <code>python traffic_surv.py --source traffic.mp4 --no-display --max-frames 300</code> (benchmark)
+</footer>
+
+<script>
+"use strict";
+const canvas = document.getElementById('scene');
+const ctx = canvas.getContext('2d');
+const W = canvas.width, H = canvas.height;
+const ROAD_Y0 = 150, ROAD_Y1 = 390;              // horizontal road band
+const LANES_R = [190, 230];                       // rightbound (upper, left-hand traffic)
+const LANES_L = [310, 350];                       // leftbound (lower)
+const cfg = { density: 12, limit: 420, detectEvery: 1, labels: true, tentative: true };
+const MAX_AGE = 45;                               // frames before a track state is pruned
+
+let vehicles = [], tracks = new Map(), nextId = 1, frame = 0, paused = false, simT = 0;
+let seen = new Set(), lastDetections = 0, fpsEma = 0, lastT = performance.now();
+let history = [];
+const CLASSES = [
+  {name:'car',        len:64, wid:30, w:6,  color:'#38bdf8'},
+  {name:'car',        len:58, wid:28, w:6,  color:'#f472b6'},
+  {name:'motorcycle', len:34, wid:12, w:3,  color:'#ffd166'},
+  {name:'bus',        len:104,wid:34, w:2,  color:'#2ee59d'},
+  {name:'truck',      len:96, wid:32, w:2,  color:'#a78bfa'},
+  {name:'car',        len:62, wid:30, w:5,  color:'#f8fafc'},
+];
+const pick = a => a[Math.floor(Math.random()*a.length)];
+const rnd = (a,b) => a + Math.random()*(b-a);
+
+function spawn(initial){
+  for (let attempt = 0; attempt < 10; attempt++){
+    const right = Math.random() < 0.5;
+    const cls = pick(CLASSES);
+    const lane = right ? pick(LANES_R) : pick(LANES_L);
+    const fast = Math.random() < 0.14;
+    const speed = fast ? rnd(400,560) : rnd(90,240) * (cls.name==='motorcycle' ? 1.25 : 1);
+    const x = initial ? rnd(60, W-60) : (right ? -cls.len : W + cls.len);
+    const dir = right ? 1 : -1;
+    const clash = vehicles.some(v => v.dir === dir && Math.abs(v.y - lane) < 30 &&
+                                     Math.abs(v.x - x) < (v.cls.len + cls.len)/2 + 28);
+    if (clash) continue;
+    vehicles.push({ x, y: lane + rnd(-2,2), dir, speed, cls, trail: [], born: frame });
+    return;
+  }
+}
+function vehicleBox(v){
+  const hw = v.cls.len/2, hh = v.cls.wid/2;
+  return [v.x-hw, v.y-hh, v.x+hw, v.y+hh]; // ltrb
+}
+function iou(a,b){
+  const x1=Math.max(a[0],b[0]), y1=Math.max(a[1],b[1]), x2=Math.min(a[2],b[2]), y2=Math.min(a[3],b[3]);
+  const inter = Math.max(0,x2-x1)*Math.max(0,y2-y1);
+  const area = p => Math.max(0,p[2]-p[0])*Math.max(0,p[3]-p[1]);
+  return inter / (area(a)+area(b)-inter || 1);
+}
+// --- tracker: mirrors traffic_surv.py helpers (centre, EMA speed, prune) ---
+function detectStep(){
+  const dets = vehicles.map(v => ({box: vehicleBox(v), cls: v.cls.name}));
+  lastDetections = dets.length;
+  const unmatchedDet = new Set(dets.map((_,i)=>i));
+  const unmatchedTrk = new Set(tracks.keys());
+  const pairs = [];
+  for (const [id,t] of tracks) dets.forEach((d,i)=>{ const s=iou(t.box,d.box); if(s>0.25) pairs.push([s,id,i]); });
+  pairs.sort((a,b)=>b[0]-a[0]);
+  for (const [,id,i] of pairs){
+    if(!unmatchedTrk.has(id) || !unmatchedDet.has(i)) continue;
+    const t = tracks.get(id), d = dets[i];
+    const cx = (d.box[0]+d.box[2])/2, cy = (d.box[1]+d.box[3])/2;
+    const gapSec = Math.max(0.001, simT - t.simT);  // simulated elapsed time, like FPS-scaled speed in traffic_surv.py
+    const inst = Math.hypot(cx-t.cx, cy-t.cy) / gapSec;
+    t.speed = t.obs===1 ? inst : 0.35*inst + 0.65*t.speed;
+    t.direction = cx >= t.cx ? 'RIGHT' : 'LEFT';
+    t.cx=cx; t.cy=cy; t.box=d.box; t.cls=d.cls; t.lastFrame=frame; t.simT=simT; t.hits++; t.obs++;
+    unmatchedTrk.delete(id); unmatchedDet.delete(i);
+  }
+  for (const i of unmatchedDet){
+    const d = dets[i];
+    tracks.set(nextId, { id: nextId, box: d.box, cls: d.cls,
+      cx:(d.box[0]+d.box[2])/2, cy:(d.box[1]+d.box[3])/2,
+      lastFrame: frame, simT: simT, speed: 0, direction: 'NA', hits: 0, obs: 1, flagged: false });
+    seen.add(nextId); nextId++;
+  }
+  for (const [id,t] of tracks) if (frame - t.lastFrame > MAX_AGE) tracks.delete(id);
+}
+function drawBackground(){
+  ctx.fillStyle = '#22392a'; ctx.fillRect(0,0,W,H);
+  ctx.fillStyle = '#2c4a36';
+  for (const [x,y,r] of [[90,80,24],[850,90,28],[140,480,24],[790,480,28],[470,70,22],[520,500,24]]){
+    ctx.beginPath(); ctx.arc(x,y,r,0,7); ctx.fill();
+  }
+  ctx.fillStyle = '#31465e'; ctx.fillRect(30,25,130,95); ctx.fillRect(795,415,135,100); ctx.fillRect(805,30,120,85);
+  ctx.strokeStyle = 'rgba(255,255,255,.08)'; ctx.strokeRect(30,25,130,95); ctx.strokeRect(795,415,135,100);
+  ctx.fillStyle = '#3a3f47'; ctx.fillRect(0,ROAD_Y0,W,ROAD_Y1-ROAD_Y0);          // asphalt
+  ctx.fillStyle = '#4b5563'; ctx.fillRect(0,ROAD_Y0,W,10); ctx.fillRect(0,ROAD_Y1-10,W,10); // kerbs
+  ctx.strokeStyle = '#facc15'; ctx.lineWidth = 3;                                 // centre line
+  ctx.beginPath(); ctx.moveTo(0,(ROAD_Y0+ROAD_Y1)/2); ctx.lineTo(W,(ROAD_Y0+ROAD_Y1)/2); ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = 3; ctx.setLineDash([22,18]);
+  for (const y of [210, 330]){ ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(W,y); ctx.stroke(); }
+  ctx.setLineDash([]);
+  ctx.fillStyle = 'rgba(255,255,255,.8)';                                         // zebra crossing
+  for (let x=452; x<512; x+=15) ctx.fillRect(x, ROAD_Y0+12, 8, ROAD_Y1-ROAD_Y0-24);
+}
+function drawVehicle(v){
+  const {len, wid, color, name} = v.cls;
+  ctx.save(); ctx.translate(v.x, v.y); if (v.dir<0) ctx.scale(-1,1);
+  ctx.fillStyle = 'rgba(0,0,0,.35)'; roundRect(-len/2+3,-wid/2+4,len,wid,7); ctx.fill();
+  ctx.fillStyle = color; roundRect(-len/2,-wid/2,len,wid, name==='motorcycle'?5:8); ctx.fill();
+  ctx.fillStyle = 'rgba(10,20,35,.75)';
+  if (name==='motorcycle'){
+    roundRect(-4,-wid/2+2,16,wid-4,4); ctx.fill();
+    ctx.beginPath(); ctx.arc(6,0,5,0,7); ctx.fill();
+  } else if (name==='bus' || name==='truck'){
+    ctx.fillRect(len/2-16,-wid/2+4,10,wid-8);
+    ctx.fillStyle='rgba(255,255,255,.35)';
+    for(let x=-len/2+10; x<len/2-22; x+=16) ctx.fillRect(x,-wid/2+5,10,wid-10);
+  } else {
+    roundRect(-len/6,-wid/2+4,len/3,wid-8,5); ctx.fill();                        // cabin
+    ctx.fillStyle='rgba(180,220,255,.8)'; ctx.fillRect(len/6,-wid/2+5,9,wid-10); // windshield
+  }
+  ctx.fillStyle = '#111827';
+  for (const [wx,wy] of [[-len/2+9,-wid/2-1],[len/2-14,-wid/2-1],[-len/2+9,wid/2-3],[len/2-14,wid/2-3]]){
+    ctx.fillRect(wx,wy, name==='motorcycle'?8:11, 4);
+  }
+  ctx.restore();
+}
+function roundRect(x,y,w,h,r){
+  ctx.beginPath();
+  ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r);
+  ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath();
+}
+const thumb = document.createElement('canvas');
+function snapshot(track){
+  const [l,t,r,b] = track.box, pad = 26, tw = 220, th = 124;
+  thumb.width = tw; thumb.height = th;
+  const tc = thumb.getContext('2d');
+  const sx = Math.max(0, l-pad), sy = Math.max(0, t-pad);
+  const sw = Math.min(W-sx, (r-l)+pad*2), sh = Math.min(H-sy, (b-t)+pad*2);
+  tc.drawImage(canvas, sx, sy, sw, sh, 0, 0, tw, th);
+  tc.strokeStyle = '#ff5d6c'; tc.lineWidth = 4; tc.strokeRect(3,3,tw-6,th-6);
+  const gal = document.getElementById('gallery');
+  if (gal.querySelector('.empty')) gal.innerHTML = '';
+  const fig = document.createElement('figure');
+  const img = document.createElement('img'); img.src = thumb.toDataURL('image/jpeg', .8);
+  img.alt = 'Overspeed snapshot for vehicle ' + track.id;
+  const cap = document.createElement('figcaption');
+  cap.innerHTML = '<b>OVERSPEED</b> · ID:' + track.id + ' · ' + track.cls + ' · ' +
+    Math.round(track.speed) + ' px/s · ' + new Date().toLocaleTimeString();
+  fig.append(img, cap); gal.prepend(fig);
+  while (gal.children.length > 6) gal.lastChild.remove();
+}
+function drawTracks(){
+  let active = 0;
+  for (const t of tracks.values()){
+    const confirmed = t.hits >= 3;
+    if (!confirmed && !cfg.tentative) continue;
+    if (frame - t.lastFrame > 6 && !confirmed) continue;
+    active++;
+    const [l,top,r,b] = t.box;
+    const violated = confirmed && t.speed > cfg.limit;
+    if (violated && !t.flagged){ t.flagged = true; snapshot(t); }
+    ctx.strokeStyle = violated ? '#ff5d6c' : confirmed ? '#2ee59d' : '#ffd166';
+    ctx.lineWidth = 2; ctx.setLineDash(confirmed ? [] : [6,4]);
+    ctx.strokeRect(l, top, r-l, b-top); ctx.setLineDash([]);
+    if (cfg.labels){
+      const label = 'ID:' + t.id + ' ' + t.cls + ' ' + Math.round(t.speed) + 'px/s ' +
+                    (t.direction==='NA'?'':(t.direction==='RIGHT'?'→':'←'));
+      ctx.font = 'bold 12px Consolas,monospace';
+      const w = ctx.measureText(label).width + 10;
+      ctx.fillStyle = violated ? '#ff5d6c' : confirmed ? 'rgba(6,40,28,.88)' : 'rgba(50,40,5,.88)';
+      ctx.fillRect(l, Math.max(2, top-20), w, 17);
+      ctx.fillStyle = '#fff'; ctx.fillText(label, l+5, Math.max(14, top-7));
+    }
+  }
+  return active;
+}
+function step(now){
+  requestAnimationFrame(step);
+  const rawDt = now - lastT; lastT = now;
+  if (rawDt > 0){ const f = 1000/Math.min(1000, Math.max(1, rawDt)); fpsEma = fpsEma ? .92*fpsEma + .08*f : f; }
+  if (paused) return;
+  const dt = Math.min(50, Math.max(0, rawDt));  // clamp for movement only; simT stays consistent with tracker math
+  simT += dt/1000;
+  frame++;
+  if (mode === 'video'){ stepVideo(); return; }
+  if (vehicles.length < cfg.density) spawn(false);  // one attempt per frame: a while-loop here can deadlock when all entry lanes are blocked
+  // Car-following: move leaders first, followers match speed and keep a gap
+  // (prevents vehicles driving through each other when speeds differ).
+  const dtSec = dt/1000;
+  const ordered = [...vehicles].sort((a,b)=> a.dir>0 ? b.x-a.x : a.x-b.x);
+  for (const v of ordered){
+    let ahead = null, aheadDist = Infinity;
+    for (const o of vehicles){
+      if (o === v || o.dir !== v.dir || Math.abs(o.y - v.y) >= 30) continue;
+      const d = (o.x - v.x) * v.dir;
+      if (d > 0 && d < aheadDist){ aheadDist = d; ahead = o; }
+    }
+    let move = v.speed * dtSec;
+    if (ahead){
+      const gap = aheadDist - (v.cls.len + ahead.cls.len)/2;
+      if (gap < 24) move = Math.min(move, ahead.speed * dtSec);
+    }
+    v.x += v.dir * move;
+    if (ahead){
+      const limitX = ahead.x - v.dir * ((v.cls.len + ahead.cls.len)/2 + 10);
+      if (v.dir > 0 ? v.x > limitX : v.x < limitX) v.x = limitX;
+    }
+    v.trail.push([v.x - v.dir*v.cls.len/2, v.y]); if (v.trail.length > 14) v.trail.shift();
+  }
+  for (let i = vehicles.length-1; i >= 0; i--){
+    const v = vehicles[i];
+    if ((v.dir>0 && v.x - v.cls.len/2 > W) || (v.dir<0 && v.x + v.cls.len/2 < 0)) vehicles.splice(i,1);
+  }
+  if ((frame-1) % cfg.detectEvery === 0) detectStep();
+  drawBackground();
+  for (const v of vehicles) drawVehicle(v);
+  const active = drawTracks();
+  document.getElementById('hud').textContent =
+    'FPS:' + fpsEma.toFixed(1) + '  Active:' + active + '  Seen:' + seen.size +
+    '  Det:' + lastDetections + '  q to quit (real app)';
+  if (frame % 15 === 0) updatePanel(active);
+}
+function updatePanel(active){
+  document.getElementById('stFps').textContent = fpsEma.toFixed(0);
+  document.getElementById('stActive').textContent = active;
+  document.getElementById('stSeen').textContent = seen.size;
+  document.getElementById('stStates').textContent = tracks.size;
+  history.push(active); if (history.length > 90) history.shift();
+  const sc = document.getElementById('spark'), sctx = sc.getContext('2d');
+  sctx.clearRect(0,0,sc.width,sc.height);
+  sctx.strokeStyle = '#2ee59d'; sctx.lineWidth = 2; sctx.beginPath();
+  history.forEach((v,i)=>{
+    const x = i/Math.max(1,history.length-1)*sc.width, y = sc.height - 4 - (v/24)*(sc.height-10);
+    i ? sctx.lineTo(x,y) : sctx.moveTo(x,y);
+  });
+  sctx.stroke();
+  const rows = [...tracks.values()]
+    .filter(t => t.hits >= 3)
+    .sort((a,b)=>b.speed-a.speed).slice(0,7)
+    .map(t => '<tr><td>' + t.id + '</td><td>' + t.cls + '</td><td class="' +
+      (t.speed>cfg.limit?'fast':'') + '">' + Math.round(t.speed) + ' px/s</td><td>' +
+      t.direction + '</td><td>' + (t.speed>cfg.limit?'⚠ overspeed':'tracking') + '</td></tr>')
+    .join('');
+  document.getElementById('tracks').innerHTML =
+    rows || '<tr><td colspan="5" style="color:var(--muted)">Confirming tracks…</td></tr>';
+}
+// --- video mode: user-supplied file + in-browser COCO-SSD detection ---
+let mode = 'sim', videoEl = null, detector = null, detectorLoading = null, detectorState = 'idle',
+    detecting = false, drawRect = null, objectUrl = null,
+    lastDetectStart = 0, lastDetectMediaT = -1;
+const detCanvas = document.createElement('canvas');  // detection runs on a downscaled frame
+const VEHICLE_CLASSES = ['car', 'truck', 'bus', 'motorcycle', 'bicycle'];
+
+function setVideoStatus(msg, cls){
+  const el = document.getElementById('videoStatus');
+  el.textContent = msg; el.className = cls || '';
+}
+function loadScript(src){
+  return new Promise((res, rej) => {
+    const s = document.createElement('script');
+    s.src = src; s.onload = res; s.onerror = () => rej(new Error('Failed to load ' + src));
+    document.head.appendChild(s);
+  });
+}
+function loadDetector(){
+  if (detector) return Promise.resolve(detector);
+  if (!detectorLoading){
+    detectorState = 'loading';
+    detectorLoading = (async () => {
+      await loadScript('https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.20.0/dist/tf.min.js');
+      await loadScript('https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js');
+      detector = await window.cocoSsd.load({ base: 'lite_mobilenet_v2' });
+      return detector;
+    })().then(d => { detectorState = 'ready'; return d; })
+      .catch(e => { detectorState = 'failed'; detectorLoading = null; throw e; });
+  }
+  return detectorLoading;
+}
+function updateVideoTracks(dets, mediaT){
+  lastDetections = dets.length;
+  const unmatchedDet = new Set(dets.map((_,i)=>i));
+  const unmatchedTrk = new Set(tracks.keys());
+  const pairs = [];
+  for (const [id,t] of tracks) dets.forEach((d,i)=>{ const s=iou(t.box,d.box); if(s>0.2) pairs.push([s,id,i]); });
+  pairs.sort((a,b)=>b[0]-a[0]);
+  for (const [,id,i] of pairs){
+    if(!unmatchedTrk.has(id) || !unmatchedDet.has(i)) continue;
+    const t = tracks.get(id), d = dets[i];
+    const cx = (d.box[0]+d.box[2])/2, cy = (d.box[1]+d.box[3])/2;
+    const dx = cx - t.cx, dy = cy - t.cy;
+    const gapSec = mediaT > t.mediaT ? Math.max(0.01, mediaT - t.mediaT) : 1/30;
+    const inst = Math.hypot(dx, dy) / gapSec;
+    t.speed = t.obs===1 ? inst : 0.35*inst + 0.65*t.speed;
+    if (Math.abs(dy) >= Math.abs(dx)) t.direction = dy > 2 ? 'DOWN' : dy < -2 ? 'UP' : 'NA';
+    else t.direction = dx > 2 ? 'RIGHT' : dx < -2 ? 'LEFT' : 'NA';
+    t.cx=cx; t.cy=cy; t.box=d.box; t.cls=d.cls; t.lastFrame=frame; t.mediaT=mediaT; t.hits++; t.obs++;
+    unmatchedTrk.delete(id); unmatchedDet.delete(i);
+  }
+  for (const i of unmatchedDet){
+    const d = dets[i];
+    tracks.set(nextId, { id: nextId, box: d.box, cls: d.cls,
+      cx:(d.box[0]+d.box[2])/2, cy:(d.box[1]+d.box[3])/2,
+      lastFrame: frame, mediaT: mediaT, simT: simT, speed: 0, direction: 'NA', hits: 0, obs: 1, flagged: false });
+    seen.add(nextId); nextId++;
+  }
+  for (const [id,t] of tracks)
+    if (frame - t.lastFrame > 180 || (mediaT > t.mediaT && mediaT - t.mediaT > 4)) tracks.delete(id);
+}
+function stepVideo(){
+  const v = videoEl;
+  if (v.readyState >= 2 && v.videoWidth){
+    const vr = v.videoWidth / v.videoHeight;
+    let dw = W, dh = W / vr, dx = 0, dy = (H - dh) / 2;
+    if (dh > H){ dh = H; dw = H * vr; dx = (W - dw) / 2; dy = 0; }
+    drawRect = { dx, dy, dw, dh };
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+    ctx.drawImage(v, dx, dy, dw, dh);
+  } else {
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+  }
+  // Throttle inference: at most ~5 detects/sec (x --detect-every), on a
+  // 640px-wide frame, and only when the video actually advanced. Without
+  // this, per-frame detect() saturates the CPU and freezes the page.
+  const intervalMs = 250 * cfg.detectEvery;
+  if (detector && !detecting && !v.paused && v.readyState >= 2 && drawRect &&
+      performance.now() - lastDetectStart >= intervalMs && v.currentTime !== lastDetectMediaT){
+    lastDetectStart = performance.now(); lastDetectMediaT = v.currentTime;
+    detecting = true;
+    const src = v, rect = drawRect, mediaT = v.currentTime;
+    const scale = Math.min(1, 640 / rect.dw);
+    detCanvas.width = Math.max(1, Math.round(rect.dw * scale));
+    detCanvas.height = Math.max(1, Math.round(rect.dh * scale));
+    detCanvas.getContext('2d').drawImage(src, 0, 0, detCanvas.width, detCanvas.height);
+    const dw0 = detCanvas.width, dh0 = detCanvas.height;
+    detector.detect(detCanvas).then(preds => {
+      detecting = false;
+      if (mode !== 'video' || src !== videoEl || !rect) return;
+      const sx = rect.dw / dw0, sy = rect.dh / dh0;
+      const dets = preds
+        .filter(p => VEHICLE_CLASSES.includes(p.class) && p.score > 0.45)
+        .map(p => { const [x,y,w,h] = p.bbox;
+          return { box: [rect.dx + x*sx, rect.dy + y*sy, rect.dx + (x+w)*sx, rect.dy + (y+h)*sy], cls: p.class }; });
+      updateVideoTracks(dets, mediaT);
+    }).catch(() => { detecting = false; });
+  }
+  const active = drawTracks();
+  document.getElementById('hud').textContent =
+    'FPS:' + fpsEma.toFixed(1) + '  Active:' + active + '  Seen:' + seen.size +
+    '  Det:' + lastDetections +
+    (detectorState === 'loading' ? '  (detector loading…)' : detectorState === 'failed' ? '  (detector unavailable)' : '');
+  if (frame % 15 === 0) updatePanel(active);
+}
+async function handleVideoFile(file){
+  if (!file) return;
+  if (!file.type.startsWith('video/')){
+    setVideoStatus('Please choose a video file (MP4 / WebM / MOV).', 'err'); return;
+  }
+  if (objectUrl) URL.revokeObjectURL(objectUrl);
+  objectUrl = URL.createObjectURL(file);
+  if (!videoEl){
+    videoEl = document.createElement('video');
+    videoEl.muted = true; videoEl.loop = true; videoEl.playsInline = true;
+  }
+  mode = 'video'; vehicles = []; tracks.clear(); seen.clear(); nextId = 1;
+  history = []; lastDetections = 0; detecting = false; lastDetectStart = 0; lastDetectMediaT = -1;
+  document.getElementById('modeBadge').innerHTML = '🎥 Your video · <b>COCO-SSD detection in browser</b>';
+  document.getElementById('backRow').style.display = 'flex';
+  document.getElementById('gallery').innerHTML =
+    '<div class="empty">No overspeeding vehicles yet in this video.</div>';
+  setVideoStatus('Loaded "' + file.name + '" — loading detector model (first time only)…');
+  videoEl.src = objectUrl;
+  try { await videoEl.play(); } catch (e) { /* playback starts on next user gesture if blocked */ }
+  loadDetector()
+    .then(() => { if (mode === 'video') setVideoStatus('Detector ready — tracking vehicles in your video.', 'ok'); })
+    .catch(err => {
+      console.error(err);
+      if (mode === 'video') setVideoStatus('Detector failed to load (needs internet for CDN). Video plays untracked — check your connection and re-upload.', 'err');
+    });
+}
+function backToDefault(){
+  if (videoEl){ videoEl.pause(); videoEl.removeAttribute('src'); videoEl.load(); }
+  if (objectUrl){ URL.revokeObjectURL(objectUrl); objectUrl = null; }
+  mode = 'sim'; vehicles = []; tracks.clear(); seen.clear(); nextId = 1;
+  frame = 0; simT = 0; history = []; detecting = false; lastDetectStart = 0; lastDetectMediaT = -1;
+  document.getElementById('modeBadge').innerHTML = '⚠ Simulated feed · <b>not webcam inference</b>';
+  document.getElementById('backRow').style.display = 'none';
+  document.getElementById('gallery').innerHTML =
+    '<div class="empty">No overspeeding vehicles yet.<br>Lower the limit slider to trigger one.</div>';
+  setVideoStatus('Default simulated demo is running. Upload a video to switch the source — the detector model downloads on first use.');
+  for (let i=0;i<cfg.density;i++) spawn(true);
+}
+
+// controls
+const $ = id => document.getElementById(id);
+$('density').addEventListener('input', e=>{ cfg.density = +e.target.value; $('densityVal').textContent = cfg.density + ' vehicles'; });
+$('limit').addEventListener('input', e=>{ cfg.limit = +e.target.value; $('limitVal').textContent = cfg.limit + ' px/s'; });
+$('detectEvery').addEventListener('change', e=>{ cfg.detectEvery = +e.target.value; });
+$('showLabels').addEventListener('change', e=>{ cfg.labels = e.target.checked; });
+$('showTentative').addEventListener('change', e=>{ cfg.tentative = e.target.checked; });
+$('pauseBtn').addEventListener('click', ()=>{
+  paused = !paused;
+  $('pauseBtn').textContent = paused ? '▶ Resume' : '⏸ Pause';
+  if (mode === 'video' && videoEl){ paused ? videoEl.pause() : videoEl.play().catch(()=>{}); }
+});
+$('resetBtn').addEventListener('click', ()=>{
+  if (mode === 'video'){ backToDefault(); return; }
+  vehicles = []; tracks.clear(); seen.clear(); nextId = 1; frame = 0; simT = 0; history = [];
+  document.getElementById('gallery').innerHTML =
+    '<div class="empty">No overspeeding vehicles yet.<br>Lower the limit slider to trigger one.</div>';
+  for (let i=0;i<cfg.density;i++) spawn(true);
+});
+document.getElementById('videoFile').addEventListener('change', e => {
+  handleVideoFile(e.target.files[0]); e.target.value = '';
+});
+document.getElementById('backBtn').addEventListener('click', backToDefault);
+const dz = document.getElementById('dropzone');
+['dragenter','dragover'].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('over'); }));
+['dragleave','drop'].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('over'); }));
+document.addEventListener('drop', e => {
+  const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+  if (f) handleVideoFile(f);
+});
+
+for (let i=0;i<cfg.density;i++) spawn(true);  // default demo runs on load
+requestAnimationFrame(step);
+</script>
+</body>
+</html>

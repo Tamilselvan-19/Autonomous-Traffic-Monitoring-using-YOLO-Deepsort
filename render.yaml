@@ -1,0 +1,16 @@
+# Render Blueprint — static live demo (no build step, no server code)
+# Deploy: Render Dashboard -> New -> Blueprint -> connect this repo
+# (select branch optimize/perf-fixes until merged to main) -> Apply.
+# The demo itself runs 100% in the browser: the default simulated feed
+# auto-runs on load, and uploaded videos are processed locally with
+# TensorFlow.js COCO-SSD — no file ever reaches Render's servers.
+services:
+  - type: web
+    name: autonomous-traffic-live-demo
+    runtime: static
+    buildCommand: echo "static demo - no build step"
+    staticPublishPath: demo
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html

@@ -167,6 +167,21 @@ The output window displays:
 
 ---
 
+## 🚀 Live Web Demo (Render)
+
+`demo/index.html` is a self-contained browser demo (no build step):
+
+- **Default on load:** simulated traffic feed with tracking runs automatically.
+- **Upload a video** (button or drag-and-drop): the stage switches to your
+  video and vehicles are detected/tracked in-browser with TensorFlow.js
+  COCO-SSD (lazy-loaded, throttled inference). Files never leave the browser.
+- **Back to default demo** returns to the simulated feed.
+
+Deploy on [Render](https://render.com) (free static site): push this branch,
+then Render Dashboard → **New → Blueprint** → connect this repository
+(select branch `optimize/perf-fixes` until merged) → **Apply**.
+`render.yaml` publishes the `demo/` directory.
+
 ## 📁 Project Structure
 
 ```
@@ -174,6 +189,8 @@ Autonomous-Traffic-Monitoring-using-YOLO-Deepsort/
 ├── traffic_surv.py       # Main surveillance script
 ├── requirements.txt
 ├── tests/                # Unit tests for the pure helpers (no ML stack needed)
+├── demo/                 # Self-contained live web demo (deployable on Render)
+├── render.yaml           # Render Blueprint for the static demo
 ├── violations/           # Optional violation snapshots (git-ignored frames)
 ├── .gitignore
 └── README.md
