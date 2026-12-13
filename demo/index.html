@@ -144,7 +144,21 @@
     </div>
 
     <div class="panel">
-      <h2>📡 Live highway camera</h2>
+      <h2>📡 Live highway video</h2>
+      <label>Continuous live stream (HLS) · Norway, Statens vegvesen (NLOD)</label>
+      <select id="liveVideoCam" aria-label="Live video camera">
+        <option value="no_e39" selected>E39 Fjösangerveien, Bergen (3000061_1)</option>
+        <option value="no_e6">E6 Vingnes, Lillehammer (0529004_1)</option>
+        <option value="no_e16">E16 Borlaug, Lærdal (1429012_1)</option>
+        <option value="no_haukeland">F587 Haukeland, Arna (1229050_1)</option>
+      </select>
+      <div id="liveVideoCredit" style="font-size:11.5px;color:var(--muted);margin-top:8px;line-height:1.5"></div>
+      <div class="row">
+        <button id="liveVideoBtn" class="primary">▶ Start live video</button>
+      </div>
+      <div id="liveVideoStatus" style="font-size:12.5px;color:var(--muted);margin-top:10px;line-height:1.5">Continuous video from official Norwegian highway cameras (NLOD 2.0) — detection + tracking + speed run on the live feed.</div>
+      <hr style="border:none;border-top:1px solid var(--line);margin:16px 0 4px">
+      <h2 style="margin-top:10px">📸 Live snapshots (still frames)</h2>
       <label>Official open-data camera</label>
       <select id="liveCam" aria-label="Live camera source">
         <optgroup label="Hong Kong — Transport Department (refresh ~60s)">
@@ -546,6 +560,8 @@ async function handleVideoFile(file){
   if (!file.type.startsWith('video/')){
     setVideoStatus('Please choose a video file (MP4 / WebM / MOV).', 'err'); return;
   }
+  destroyHls(); liveVideoActive = false;
+  document.getElementById('liveVideoBtn').textContent = '▶ Start live video';
   if (objectUrl) URL.revokeObjectURL(objectUrl);
   objectUrl = URL.createObjectURL(file);
   if (!videoEl){
@@ -573,6 +589,9 @@ function backToDefault(){
   if (objectUrl){ URL.revokeObjectURL(objectUrl); objectUrl = null; }
   mode = 'sim'; vehicles = []; tracks.clear(); seen.clear(); nextId = 1;
   frame = 0; simT = 0; history = []; detecting = false; lastDetectStart = 0; lastDetectMediaT = -1;
+  destroyHls(); liveVideoActive = false;
+  document.getElementById('liveVideoBtn').textContent = '▶ Start live video';
+  setLiveVideoStatus('Continuous video from official Norwegian highway cameras (NLOD 2.0) — detection + tracking + speed run on the live feed.');
   liveLoading = false; liveDetections = [];
   document.getElementById('liveBtn').textContent = '▶ Start live camera';
   document.getElementById('refreshLiveBtn').style.display = 'none';
@@ -587,6 +606,108 @@ function backToDefault(){
     '<div class="empty">No overspeeding vehicles yet.<br>Lower the limit slider to trigger one.</div>';
   setVideoStatus('Default simulated demo is running. Upload a video to switch the source — the detector model downloads on first use.');
   for (let i=0;i<cfg.density;i++) spawn(true);
+}
+
+// --- live video mode: continuous HLS highway streams (Norway, NLOD 2.0) ---
+// Feeds the same detector/tracker as uploads (mode='video'), so live
+// vehicles get persistent IDs and px/s speed from stream timestamps.
+const LIVE_VIDEO_CAMS = {
+  no_e39:      { name:'E39 Fjösangerveien, Bergen (3000061_1)', url:'https://kamera.vegvesen.no/public/3000061_1/manifest.m3u8' },
+  no_e6:       { name:'E6 Vingnes, Lillehammer (0529004_1)', url:'https://kamera.vegvesen.no/public/0529004_1/manifest.m3u8' },
+  no_e16:      { name:'E16 Borlaug, Lærdal (1429012_1)', url:'https://kamera.vegvesen.no/public/1429012_1/manifest.m3u8' },
+  no_haukeland:{ name:'F587 Haukeland, Arna (1229050_1)', url:'https://kamera.vegvesen.no/public/1229050_1/manifest.m3u8' },
+};
+const LIVE_VIDEO_CREDIT = 'Contains data under the Norwegian Licence for Open Government Data (NLOD 2.0), distributed by Statens vegvesen';
+let liveVideoId = 'no_e39', liveVideoActive = false, hlsInstance = null, hlsLibLoading = null;
+
+function setLiveVideoStatus(msg, cls){
+  const el = document.getElementById('liveVideoStatus');
+  el.textContent = msg; el.style.color = cls === 'err' ? 'var(--red)' : cls === 'ok' ? 'var(--green)' : '';
+}
+function destroyHls(){
+  if (hlsInstance){ try { hlsInstance.destroy(); } catch (e) { /* already gone */ } hlsInstance = null; }
+}
+function loadHlsLib(){
+  if (window.Hls) return Promise.resolve();
+  if (!hlsLibLoading) hlsLibLoading = loadScript('https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js');
+  return hlsLibLoading;
+}
+function ensureVideoEl(){
+  if (!videoEl){
+    videoEl = document.createElement('video');
+    videoEl.muted = true; videoEl.loop = true; videoEl.playsInline = true;
+  }
+}
+async function startLiveVideo(){
+  const cam = LIVE_VIDEO_CAMS[liveVideoId];
+  if (!cam) return;
+  destroyHls();
+  ensureVideoEl();
+  mode = 'video'; liveVideoActive = true;
+  vehicles = []; tracks.clear(); seen.clear(); nextId = 1; history = [];
+  lastDetections = 0; detecting = false; lastDetectStart = 0; lastDetectMediaT = -1;
+  document.getElementById('modeBadge').innerHTML = '📡 Live video · <b>Norway highway (NLOD)</b>';
+  document.getElementById('backRow').style.display = 'flex';
+  document.getElementById('liveVideoBtn').textContent = '⏹ Stop live video';
+  document.getElementById('liveBtn').textContent = '▶ Start live camera';
+  document.getElementById('refreshLiveBtn').style.display = 'none';
+  document.getElementById('lblActive').textContent = 'Active tracks';
+  document.getElementById('lblSeen').textContent = 'Unique vehicles';
+  document.getElementById('lblStates').textContent = 'Tracked states (bounded)';
+  document.getElementById('thSpeed').textContent = 'Speed';
+  document.getElementById('liveVideoCredit').textContent = LIVE_VIDEO_CREDIT;
+  setLiveVideoStatus('Connecting to live stream: ' + cam.name + '…');
+  loadDetector().then(() => {
+    if (mode === 'video' && liveVideoActive)
+      setLiveVideoStatus('Detector ready — live: ' + cam.name, 'ok');
+  }).catch(() => {
+    if (mode === 'video' && liveVideoActive)
+      setLiveVideoStatus('Live video playing, but detector failed to load (needs internet for CDN).', 'err');
+  });
+  const camId = liveVideoId;
+  try {
+    // Prefer hls.js (MSE): some Chromium builds claim native HLS support
+    // but stall on MPEG-TS streams. Native is only the fallback.
+    if (!window.Hls) await loadHlsLib().catch(() => {});
+    if (!window.Hls || !window.Hls.isSupported()){
+      if (videoEl.canPlayType('application/vnd.apple.mpegurl')){
+        videoEl.src = cam.url;
+        await videoEl.play().catch(() => {});
+        if (mode === 'video' && liveVideoId === camId)
+          setLiveVideoStatus('Live (native HLS) — ' + cam.name, 'ok');
+        return;
+      }
+      throw new Error('HLS unsupported in this browser');
+    }
+    hlsInstance = new window.Hls({ enableWorker: false, lowLatencyMode: false });
+    hlsInstance.loadSource(cam.url);
+    hlsInstance.attachMedia(videoEl);
+    hlsInstance.on(window.Hls.Events.MANIFEST_PARSED, () => {
+      if (mode !== 'video' || liveVideoId !== camId) return;
+      videoEl.play().catch(() => {});
+      setLiveVideoStatus('Live — ' + cam.name + ' · tracking vehicles', 'ok');
+    });
+    hlsInstance.on(window.Hls.Events.ERROR, (evt, data) => {
+      if (!data || !data.fatal || mode !== 'video' || liveVideoId !== camId || !hlsInstance) return;
+      // Stream servers can be flaky per-backend; retry instead of freezing.
+      if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR){
+        setLiveVideoStatus('Network hiccup — retrying live stream…');
+        hlsInstance.startLoad();
+      } else if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR){
+        setLiveVideoStatus('Stream decode hiccup — recovering…');
+        hlsInstance.recoverMediaError();
+      } else {
+        setLiveVideoStatus('Live stream error (' + data.type + '). Try another camera or press Stop, then Start.', 'err');
+      }
+    });
+  } catch (e) {
+    console.error(e);
+    if (mode === 'video' && liveVideoId === camId)
+      setLiveVideoStatus('Live video failed to start (' + e.message + '). Try another camera.', 'err');
+  }
+}
+function updateLiveVideoCredit(){
+  document.getElementById('liveVideoCredit').textContent = LIVE_VIDEO_CREDIT;
 }
 
 // --- live mode: official open-data highway camera snapshots + detection ---
@@ -719,6 +840,8 @@ function stepLive(){
 function startLive(){
   const cam = LIVE_CAMS[liveSourceId];
   if (!cam) return;
+  destroyHls(); liveVideoActive = false;
+  document.getElementById('liveVideoBtn').textContent = '▶ Start live video';
   mode = 'live'; vehicles = []; tracks.clear(); seen.clear(); nextId = 1; history = [];
   liveDetections = []; liveTotalDetections = 0; liveFrames = 0; liveLoading = false;
   nextPollAt = 0; liveFrameTime = '';
@@ -774,6 +897,13 @@ document.getElementById('liveCam').addEventListener('change', e => {
 document.getElementById('liveBtn').addEventListener('click', () => {
   if (mode === 'live') backToDefault(); else startLive();
 });
+document.getElementById('liveVideoCam').addEventListener('change', e => {
+  liveVideoId = e.target.value;
+  if (liveVideoActive) startLiveVideo();
+});
+document.getElementById('liveVideoBtn').addEventListener('click', () => {
+  if (liveVideoActive) backToDefault(); else startLiveVideo();
+});
 document.getElementById('refreshLiveBtn').addEventListener('click', () => {
   if (mode === 'live' && !liveLoading){ nextPollAt = 0; setLiveStatus('Refreshing frame…'); }
 });
@@ -786,6 +916,7 @@ document.addEventListener('drop', e => {
 });
 
 updateLiveCredit();
+updateLiveVideoCredit();
 for (let i=0;i<cfg.density;i++) spawn(true);  // default demo runs on load
 requestAnimationFrame(step);
 </script>

@@ -175,6 +175,9 @@ The output window displays:
 - **Upload a video** (button or drag-and-drop): the stage switches to your
   video and vehicles are detected/tracked in-browser with TensorFlow.js
   COCO-SSD (lazy-loaded, throttled inference). Files never leave the browser.
+- **Live highway video:** continuous HLS streams from Statens vegvesen
+  (Norway, NLOD 2.0 open licence) — E39 Bergen, E6 Lillehammer, E16 Lærdal,
+  F587 Arna — with detection, tracking, and speed on the live feed.
 - **Live highway camera:** official open-data snapshot cameras — Hong Kong
   Transport Department (~60s refresh), DriveBC (BC, OGL), Caltrans
   (California), Fintraffic Digitraffic (Finland, CC BY 4.0) — with per-frame
