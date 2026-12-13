@@ -73,15 +73,15 @@
 <header>
   <div>
     <h1>🚦 Autonomous Traffic Monitoring <span class="live"><i></i>LIVE DEMO</span></h1>
-    <div class="sub">Default: simulated feed with tracking. Or switch to a <b>live highway camera</b> (official open-data feeds below) or <b>upload your own video</b> for detection + tracking.</div>
+    <div class="sub">Default: <b>live video</b> — E39 highway, Bergen (Statens vegvesen, NLOD) with detection + tracking. Upload your own video or pick another live camera below.</div>
   </div>
-  <span class="badge" id="modeBadge">⚠ Simulated feed · <b>not webcam inference</b></span>
+  <span class="badge" id="modeBadge">📡 Live video · <b>Norway highway (NLOD)</b></span>
 </header>
 
 <main>
   <section>
     <div class="stage" id="stage">
-      <canvas id="scene" width="960" height="540" aria-label="Live simulated traffic scene with tracked vehicles"></canvas>
+      <canvas id="scene" width="960" height="540" aria-label="Live highway video with tracked vehicles"></canvas>
       <div class="hud" id="hud">FPS: – · Active: – · Seen: –</div>
     </div>
     <div class="pipeline" aria-label="Pipeline">
@@ -111,8 +111,6 @@
       <canvas id="spark" width="300" height="56" aria-label="Active vehicle count history"></canvas>
       <div style="font-size:11.5px;color:var(--muted);margin-top:6px">Active vehicles over time</div>
 
-      <label>Traffic density <b id="densityVal">12 vehicles</b></label>
-      <input type="range" id="density" min="3" max="24" value="12">
       <label>Overspeed limit <b id="limitVal">420 px/s</b></label>
       <input type="range" id="limit" min="180" max="650" step="10" value="420">
       <label>Detector cadence (--detect-every)</label>
@@ -125,7 +123,7 @@
       <label class="check"><input type="checkbox" id="showTentative" checked> Show tentative (unconfirmed) tracks</label>
       <div class="row">
         <button id="pauseBtn" class="primary">⏸ Pause</button>
-        <button id="resetBtn">↺ Reset scene</button>
+        <button id="resetBtn">↺ Restart live E39</button>
       </div>
     </div>
 
@@ -137,9 +135,9 @@
         <span style="font-size:11.5px">MP4 / WebM / MOV · processed locally in your browser, nothing is uploaded to a server</span>
       </label>
       <input type="file" id="videoFile" accept="video/*" hidden>
-      <div id="videoStatus">Default simulated demo is running. Upload a video to switch the source — the detector model downloads on first use.</div>
+      <div id="videoStatus">Live E39 video is the default source. Upload a video to switch — the detector model downloads on first use.</div>
       <div class="row" id="backRow" style="display:none">
-        <button id="backBtn">↺ Back to default demo</button>
+        <button id="backBtn">↺ Restart live E39 (default)</button>
       </div>
     </div>
 
@@ -209,126 +207,16 @@
 const canvas = document.getElementById('scene');
 const ctx = canvas.getContext('2d');
 const W = canvas.width, H = canvas.height;
-const ROAD_Y0 = 150, ROAD_Y1 = 390;              // horizontal road band
-const LANES_R = [190, 230];                       // rightbound (upper, left-hand traffic)
-const LANES_L = [310, 350];                       // leftbound (lower)
-const cfg = { density: 12, limit: 420, detectEvery: 1, labels: true, tentative: true };
-const MAX_AGE = 45;                               // frames before a track state is pruned
+const cfg = { limit: 420, detectEvery: 1, labels: true, tentative: true };
 
-let vehicles = [], tracks = new Map(), nextId = 1, frame = 0, paused = false, simT = 0;
+let tracks = new Map(), nextId = 1, frame = 0, paused = false, simT = 0;
 let seen = new Set(), lastDetections = 0, fpsEma = 0, lastT = performance.now();
 let history = [];
-const CLASSES = [
-  {name:'car',        len:64, wid:30, w:6,  color:'#38bdf8'},
-  {name:'car',        len:58, wid:28, w:6,  color:'#f472b6'},
-  {name:'motorcycle', len:34, wid:12, w:3,  color:'#ffd166'},
-  {name:'bus',        len:104,wid:34, w:2,  color:'#2ee59d'},
-  {name:'truck',      len:96, wid:32, w:2,  color:'#a78bfa'},
-  {name:'car',        len:62, wid:30, w:5,  color:'#f8fafc'},
-];
-const pick = a => a[Math.floor(Math.random()*a.length)];
-const rnd = (a,b) => a + Math.random()*(b-a);
-
-function spawn(initial){
-  for (let attempt = 0; attempt < 10; attempt++){
-    const right = Math.random() < 0.5;
-    const cls = pick(CLASSES);
-    const lane = right ? pick(LANES_R) : pick(LANES_L);
-    const fast = Math.random() < 0.14;
-    const speed = fast ? rnd(400,560) : rnd(90,240) * (cls.name==='motorcycle' ? 1.25 : 1);
-    const x = initial ? rnd(60, W-60) : (right ? -cls.len : W + cls.len);
-    const dir = right ? 1 : -1;
-    const clash = vehicles.some(v => v.dir === dir && Math.abs(v.y - lane) < 30 &&
-                                     Math.abs(v.x - x) < (v.cls.len + cls.len)/2 + 28);
-    if (clash) continue;
-    vehicles.push({ x, y: lane + rnd(-2,2), dir, speed, cls, trail: [], born: frame });
-    return;
-  }
-}
-function vehicleBox(v){
-  const hw = v.cls.len/2, hh = v.cls.wid/2;
-  return [v.x-hw, v.y-hh, v.x+hw, v.y+hh]; // ltrb
-}
 function iou(a,b){
   const x1=Math.max(a[0],b[0]), y1=Math.max(a[1],b[1]), x2=Math.min(a[2],b[2]), y2=Math.min(a[3],b[3]);
   const inter = Math.max(0,x2-x1)*Math.max(0,y2-y1);
   const area = p => Math.max(0,p[2]-p[0])*Math.max(0,p[3]-p[1]);
   return inter / (area(a)+area(b)-inter || 1);
-}
-// --- tracker: mirrors traffic_surv.py helpers (centre, EMA speed, prune) ---
-function detectStep(){
-  const dets = vehicles.map(v => ({box: vehicleBox(v), cls: v.cls.name}));
-  lastDetections = dets.length;
-  const unmatchedDet = new Set(dets.map((_,i)=>i));
-  const unmatchedTrk = new Set(tracks.keys());
-  const pairs = [];
-  for (const [id,t] of tracks) dets.forEach((d,i)=>{ const s=iou(t.box,d.box); if(s>0.25) pairs.push([s,id,i]); });
-  pairs.sort((a,b)=>b[0]-a[0]);
-  for (const [,id,i] of pairs){
-    if(!unmatchedTrk.has(id) || !unmatchedDet.has(i)) continue;
-    const t = tracks.get(id), d = dets[i];
-    const cx = (d.box[0]+d.box[2])/2, cy = (d.box[1]+d.box[3])/2;
-    const gapSec = Math.max(0.001, simT - t.simT);  // simulated elapsed time, like FPS-scaled speed in traffic_surv.py
-    const inst = Math.hypot(cx-t.cx, cy-t.cy) / gapSec;
-    t.speed = t.obs===1 ? inst : 0.35*inst + 0.65*t.speed;
-    t.direction = cx >= t.cx ? 'RIGHT' : 'LEFT';
-    t.cx=cx; t.cy=cy; t.box=d.box; t.cls=d.cls; t.lastFrame=frame; t.simT=simT; t.hits++; t.obs++;
-    unmatchedTrk.delete(id); unmatchedDet.delete(i);
-  }
-  for (const i of unmatchedDet){
-    const d = dets[i];
-    tracks.set(nextId, { id: nextId, box: d.box, cls: d.cls,
-      cx:(d.box[0]+d.box[2])/2, cy:(d.box[1]+d.box[3])/2,
-      lastFrame: frame, simT: simT, speed: 0, direction: 'NA', hits: 0, obs: 1, flagged: false });
-    seen.add(nextId); nextId++;
-  }
-  for (const [id,t] of tracks) if (frame - t.lastFrame > MAX_AGE) tracks.delete(id);
-}
-function drawBackground(){
-  ctx.fillStyle = '#22392a'; ctx.fillRect(0,0,W,H);
-  ctx.fillStyle = '#2c4a36';
-  for (const [x,y,r] of [[90,80,24],[850,90,28],[140,480,24],[790,480,28],[470,70,22],[520,500,24]]){
-    ctx.beginPath(); ctx.arc(x,y,r,0,7); ctx.fill();
-  }
-  ctx.fillStyle = '#31465e'; ctx.fillRect(30,25,130,95); ctx.fillRect(795,415,135,100); ctx.fillRect(805,30,120,85);
-  ctx.strokeStyle = 'rgba(255,255,255,.08)'; ctx.strokeRect(30,25,130,95); ctx.strokeRect(795,415,135,100);
-  ctx.fillStyle = '#3a3f47'; ctx.fillRect(0,ROAD_Y0,W,ROAD_Y1-ROAD_Y0);          // asphalt
-  ctx.fillStyle = '#4b5563'; ctx.fillRect(0,ROAD_Y0,W,10); ctx.fillRect(0,ROAD_Y1-10,W,10); // kerbs
-  ctx.strokeStyle = '#facc15'; ctx.lineWidth = 3;                                 // centre line
-  ctx.beginPath(); ctx.moveTo(0,(ROAD_Y0+ROAD_Y1)/2); ctx.lineTo(W,(ROAD_Y0+ROAD_Y1)/2); ctx.stroke();
-  ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = 3; ctx.setLineDash([22,18]);
-  for (const y of [210, 330]){ ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(W,y); ctx.stroke(); }
-  ctx.setLineDash([]);
-  ctx.fillStyle = 'rgba(255,255,255,.8)';                                         // zebra crossing
-  for (let x=452; x<512; x+=15) ctx.fillRect(x, ROAD_Y0+12, 8, ROAD_Y1-ROAD_Y0-24);
-}
-function drawVehicle(v){
-  const {len, wid, color, name} = v.cls;
-  ctx.save(); ctx.translate(v.x, v.y); if (v.dir<0) ctx.scale(-1,1);
-  ctx.fillStyle = 'rgba(0,0,0,.35)'; roundRect(-len/2+3,-wid/2+4,len,wid,7); ctx.fill();
-  ctx.fillStyle = color; roundRect(-len/2,-wid/2,len,wid, name==='motorcycle'?5:8); ctx.fill();
-  ctx.fillStyle = 'rgba(10,20,35,.75)';
-  if (name==='motorcycle'){
-    roundRect(-4,-wid/2+2,16,wid-4,4); ctx.fill();
-    ctx.beginPath(); ctx.arc(6,0,5,0,7); ctx.fill();
-  } else if (name==='bus' || name==='truck'){
-    ctx.fillRect(len/2-16,-wid/2+4,10,wid-8);
-    ctx.fillStyle='rgba(255,255,255,.35)';
-    for(let x=-len/2+10; x<len/2-22; x+=16) ctx.fillRect(x,-wid/2+5,10,wid-10);
-  } else {
-    roundRect(-len/6,-wid/2+4,len/3,wid-8,5); ctx.fill();                        // cabin
-    ctx.fillStyle='rgba(180,220,255,.8)'; ctx.fillRect(len/6,-wid/2+5,9,wid-10); // windshield
-  }
-  ctx.fillStyle = '#111827';
-  for (const [wx,wy] of [[-len/2+9,-wid/2-1],[len/2-14,-wid/2-1],[-len/2+9,wid/2-3],[len/2-14,wid/2-3]]){
-    ctx.fillRect(wx,wy, name==='motorcycle'?8:11, 4);
-  }
-  ctx.restore();
-}
-function roundRect(x,y,w,h,r){
-  ctx.beginPath();
-  ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r);
-  ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath();
 }
 const thumb = document.createElement('canvas');
 function snapshot(track){
@@ -383,44 +271,8 @@ function step(now){
   const dt = Math.min(50, Math.max(0, rawDt));  // clamp for movement only; simT stays consistent with tracker math
   simT += dt/1000;
   frame++;
-  if (mode === 'video'){ stepVideo(); return; }
   if (mode === 'live'){ stepLive(); return; }
-  if (vehicles.length < cfg.density) spawn(false);  // one attempt per frame: a while-loop here can deadlock when all entry lanes are blocked
-  // Car-following: move leaders first, followers match speed and keep a gap
-  // (prevents vehicles driving through each other when speeds differ).
-  const dtSec = dt/1000;
-  const ordered = [...vehicles].sort((a,b)=> a.dir>0 ? b.x-a.x : a.x-b.x);
-  for (const v of ordered){
-    let ahead = null, aheadDist = Infinity;
-    for (const o of vehicles){
-      if (o === v || o.dir !== v.dir || Math.abs(o.y - v.y) >= 30) continue;
-      const d = (o.x - v.x) * v.dir;
-      if (d > 0 && d < aheadDist){ aheadDist = d; ahead = o; }
-    }
-    let move = v.speed * dtSec;
-    if (ahead){
-      const gap = aheadDist - (v.cls.len + ahead.cls.len)/2;
-      if (gap < 24) move = Math.min(move, ahead.speed * dtSec);
-    }
-    v.x += v.dir * move;
-    if (ahead){
-      const limitX = ahead.x - v.dir * ((v.cls.len + ahead.cls.len)/2 + 10);
-      if (v.dir > 0 ? v.x > limitX : v.x < limitX) v.x = limitX;
-    }
-    v.trail.push([v.x - v.dir*v.cls.len/2, v.y]); if (v.trail.length > 14) v.trail.shift();
-  }
-  for (let i = vehicles.length-1; i >= 0; i--){
-    const v = vehicles[i];
-    if ((v.dir>0 && v.x - v.cls.len/2 > W) || (v.dir<0 && v.x + v.cls.len/2 < 0)) vehicles.splice(i,1);
-  }
-  if ((frame-1) % cfg.detectEvery === 0) detectStep();
-  drawBackground();
-  for (const v of vehicles) drawVehicle(v);
-  const active = drawTracks();
-  document.getElementById('hud').textContent =
-    'FPS:' + fpsEma.toFixed(1) + '  Active:' + active + '  Seen:' + seen.size +
-    '  Det:' + lastDetections + '  q to quit (real app)';
-  if (frame % 15 === 0) updatePanel(active);
+  stepVideo();
 }
 function drawSpark(){
   const sc = document.getElementById('spark'), sctx = sc.getContext('2d');
@@ -450,7 +302,7 @@ function updatePanel(active){
     rows || '<tr><td colspan="5" style="color:var(--muted)">Confirming tracks…</td></tr>';
 }
 // --- video mode: user-supplied file + in-browser COCO-SSD detection ---
-let mode = 'sim', videoEl = null, detector = null, detectorLoading = null, detectorState = 'idle',
+let mode = 'video', videoEl = null, detector = null, detectorLoading = null, detectorState = 'idle',
     detecting = false, drawRect = null, objectUrl = null,
     lastDetectStart = 0, lastDetectMediaT = -1;
 const detCanvas = document.createElement('canvas');  // detection runs on a downscaled frame
@@ -513,6 +365,13 @@ function updateVideoTracks(dets, mediaT){
 }
 function stepVideo(){
   const v = videoEl;
+  if (!v || (!v.src && !v.srcObject)){
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#93a5c4'; ctx.font = '16px Segoe UI,system-ui';
+    ctx.fillText(liveVideoActive ? 'Loading live video…' : 'Press ▶ Start live video', W/2 - 110, H/2);
+    document.getElementById('hud').textContent = 'FPS:' + fpsEma.toFixed(1) + '  Live video stopped';
+    return;
+  }
   if (v.readyState >= 2 && v.videoWidth){
     const vr = v.videoWidth / v.videoHeight;
     let dw = W, dh = W / vr, dx = 0, dy = (H - dh) / 2;
@@ -568,7 +427,7 @@ async function handleVideoFile(file){
     videoEl = document.createElement('video');
     videoEl.muted = true; videoEl.loop = true; videoEl.playsInline = true;
   }
-  mode = 'video'; vehicles = []; tracks.clear(); seen.clear(); nextId = 1;
+  mode = 'video'; tracks.clear(); seen.clear(); nextId = 1;
   history = []; lastDetections = 0; detecting = false; lastDetectStart = 0; lastDetectMediaT = -1;
   document.getElementById('modeBadge').innerHTML = '🎥 Your video · <b>COCO-SSD detection in browser</b>';
   document.getElementById('backRow').style.display = 'flex';
@@ -584,28 +443,31 @@ async function handleVideoFile(file){
       if (mode === 'video') setVideoStatus('Detector failed to load (needs internet for CDN). Video plays untracked — check your connection and re-upload.', 'err');
     });
 }
-function backToDefault(){
+function stopLiveVideo(){
+  destroyHls();
   if (videoEl){ videoEl.pause(); videoEl.removeAttribute('src'); videoEl.load(); }
   if (objectUrl){ URL.revokeObjectURL(objectUrl); objectUrl = null; }
-  mode = 'sim'; vehicles = []; tracks.clear(); seen.clear(); nextId = 1;
-  frame = 0; simT = 0; history = []; detecting = false; lastDetectStart = 0; lastDetectMediaT = -1;
-  destroyHls(); liveVideoActive = false;
-  document.getElementById('liveVideoBtn').textContent = '▶ Start live video';
-  setLiveVideoStatus('Continuous video from official Norwegian highway cameras (NLOD 2.0) — detection + tracking + speed run on the live feed.');
+  liveVideoActive = false; detecting = false; lastDetectMediaT = -1;
+  tracks.clear(); seen.clear(); nextId = 1; history = [];
   liveLoading = false; liveDetections = [];
+  document.getElementById('liveVideoBtn').textContent = '▶ Start live video';
   document.getElementById('liveBtn').textContent = '▶ Start live camera';
   document.getElementById('refreshLiveBtn').style.display = 'none';
   document.getElementById('lblActive').textContent = 'Active tracks';
   document.getElementById('lblSeen').textContent = 'Unique vehicles';
   document.getElementById('lblStates').textContent = 'Tracked states (bounded)';
   document.getElementById('thSpeed').textContent = 'Speed';
-  setLiveStatus('Real snapshots from official highway cameras — detection runs on each new frame. Snapshot feeds have no continuous tracking/speed; use Upload for that.');
-  document.getElementById('modeBadge').innerHTML = '⚠ Simulated feed · <b>not webcam inference</b>';
+  document.getElementById('modeBadge').innerHTML = '⏹ Live video stopped · <b>press Start or upload a video</b>';
   document.getElementById('backRow').style.display = 'none';
+  setLiveVideoStatus('Live video stopped. Press Start live video, pick another camera, or upload your own video.');
+  setLiveStatus('Real snapshots from official highway cameras — detection runs on each new frame. Snapshot feeds have no continuous tracking/speed; use Upload for that.');
+}
+function restartDefault(){
+  liveVideoId = 'no_e39';
+  document.getElementById('liveVideoCam').value = 'no_e39';
   document.getElementById('gallery').innerHTML =
-    '<div class="empty">No overspeeding vehicles yet.<br>Lower the limit slider to trigger one.</div>';
-  setVideoStatus('Default simulated demo is running. Upload a video to switch the source — the detector model downloads on first use.');
-  for (let i=0;i<cfg.density;i++) spawn(true);
+    '<div class="empty">No overspeeding vehicles yet in this video.</div>';
+  startLiveVideo();
 }
 
 // --- live video mode: continuous HLS highway streams (Norway, NLOD 2.0) ---
@@ -644,7 +506,7 @@ async function startLiveVideo(){
   destroyHls();
   ensureVideoEl();
   mode = 'video'; liveVideoActive = true;
-  vehicles = []; tracks.clear(); seen.clear(); nextId = 1; history = [];
+  tracks.clear(); seen.clear(); nextId = 1; history = [];
   lastDetections = 0; detecting = false; lastDetectStart = 0; lastDetectMediaT = -1;
   document.getElementById('modeBadge').innerHTML = '📡 Live video · <b>Norway highway (NLOD)</b>';
   document.getElementById('backRow').style.display = 'flex';
@@ -842,7 +704,7 @@ function startLive(){
   if (!cam) return;
   destroyHls(); liveVideoActive = false;
   document.getElementById('liveVideoBtn').textContent = '▶ Start live video';
-  mode = 'live'; vehicles = []; tracks.clear(); seen.clear(); nextId = 1; history = [];
+  mode = 'live'; tracks.clear(); seen.clear(); nextId = 1; history = [];
   liveDetections = []; liveTotalDetections = 0; liveFrames = 0; liveLoading = false;
   nextPollAt = 0; liveFrameTime = '';
   if (liveOid){ URL.revokeObjectURL(liveOid); liveOid = null; }
@@ -869,7 +731,6 @@ function startLive(){
 
 // controls
 const $ = id => document.getElementById(id);
-$('density').addEventListener('input', e=>{ cfg.density = +e.target.value; $('densityVal').textContent = cfg.density + ' vehicles'; });
 $('limit').addEventListener('input', e=>{ cfg.limit = +e.target.value; $('limitVal').textContent = cfg.limit + ' px/s'; });
 $('detectEvery').addEventListener('change', e=>{ cfg.detectEvery = +e.target.value; });
 $('showLabels').addEventListener('change', e=>{ cfg.labels = e.target.checked; });
@@ -879,30 +740,24 @@ $('pauseBtn').addEventListener('click', ()=>{
   $('pauseBtn').textContent = paused ? '▶ Resume' : '⏸ Pause';
   if (mode === 'video' && videoEl){ paused ? videoEl.pause() : videoEl.play().catch(()=>{}); }
 });
-$('resetBtn').addEventListener('click', ()=>{
-  if (mode === 'video' || mode === 'live'){ backToDefault(); return; }
-  vehicles = []; tracks.clear(); seen.clear(); nextId = 1; frame = 0; simT = 0; history = [];
-  document.getElementById('gallery').innerHTML =
-    '<div class="empty">No overspeeding vehicles yet.<br>Lower the limit slider to trigger one.</div>';
-  for (let i=0;i<cfg.density;i++) spawn(true);
-});
+$('resetBtn').addEventListener('click', restartDefault);
 document.getElementById('videoFile').addEventListener('change', e => {
   handleVideoFile(e.target.files[0]); e.target.value = '';
 });
-document.getElementById('backBtn').addEventListener('click', backToDefault);
+document.getElementById('backBtn').addEventListener('click', restartDefault);
 document.getElementById('liveCam').addEventListener('change', e => {
   liveSourceId = e.target.value; updateLiveCredit();
   if (mode === 'live') startLive();
 });
 document.getElementById('liveBtn').addEventListener('click', () => {
-  if (mode === 'live') backToDefault(); else startLive();
+  if (mode === 'live') restartDefault(); else startLive();
 });
 document.getElementById('liveVideoCam').addEventListener('change', e => {
   liveVideoId = e.target.value;
   if (liveVideoActive) startLiveVideo();
 });
 document.getElementById('liveVideoBtn').addEventListener('click', () => {
-  if (liveVideoActive) backToDefault(); else startLiveVideo();
+  if (liveVideoActive) stopLiveVideo(); else startLiveVideo();
 });
 document.getElementById('refreshLiveBtn').addEventListener('click', () => {
   if (mode === 'live' && !liveLoading){ nextPollAt = 0; setLiveStatus('Refreshing frame…'); }
@@ -917,7 +772,7 @@ document.addEventListener('drop', e => {
 
 updateLiveCredit();
 updateLiveVideoCredit();
-for (let i=0;i<cfg.density;i++) spawn(true);  // default demo runs on load
+startLiveVideo();  // default: live E39 Bergen video on load
 requestAnimationFrame(step);
 </script>
 </body>

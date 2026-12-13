@@ -171,7 +171,8 @@ The output window displays:
 
 `demo/index.html` is a self-contained browser demo (no build step):
 
-- **Default on load:** simulated traffic feed with tracking runs automatically.
+- **Default on load:** live E39 Bergen highway video (Statens vegvesen)
+  auto-starts with detection + tracking. There is no simulated feed.
 - **Upload a video** (button or drag-and-drop): the stage switches to your
   video and vehicles are detected/tracked in-browser with TensorFlow.js
   COCO-SSD (lazy-loaded, throttled inference). Files never leave the browser.
