@@ -175,6 +175,11 @@ The output window displays:
 - **Upload a video** (button or drag-and-drop): the stage switches to your
   video and vehicles are detected/tracked in-browser with TensorFlow.js
   COCO-SSD (lazy-loaded, throttled inference). Files never leave the browser.
+- **Live highway camera:** official open-data snapshot cameras — Hong Kong
+  Transport Department (~60s refresh), DriveBC (BC, OGL), Caltrans
+  (California), Fintraffic Digitraffic (Finland, CC BY 4.0) — with per-frame
+  vehicle detection/counts and source attribution. Snapshot feeds are
+  detection-only (no tracking/speed at 60s+ cadence); use Upload for those.
 - **Back to default demo** returns to the simulated feed.
 
 Deploy on [Render](https://render.com) (free static site): push this branch,

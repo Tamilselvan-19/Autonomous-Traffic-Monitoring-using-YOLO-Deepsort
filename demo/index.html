@@ -73,7 +73,7 @@
 <header>
   <div>
     <h1>🚦 Autonomous Traffic Monitoring <span class="live"><i></i>LIVE DEMO</span></h1>
-    <div class="sub">YOLOv8 detection → DeepSORT tracking → speed &amp; direction analytics, simulated live in your browser (top-down junction, left-hand traffic). The real model runs locally — see below.</div>
+    <div class="sub">Default: simulated feed with tracking. Or switch to a <b>live highway camera</b> (official open-data feeds below) or <b>upload your own video</b> for detection + tracking.</div>
   </div>
   <span class="badge" id="modeBadge">⚠ Simulated feed · <b>not webcam inference</b></span>
 </header>
@@ -93,7 +93,7 @@
     <div class="panel" style="margin-top:16px">
       <h2>Live tracks</h2>
       <table>
-        <thead><tr><th>ID</th><th>Class</th><th>Speed</th><th>Direction</th><th>State</th></tr></thead>
+        <thead><tr><th>ID</th><th>Class</th><th id="thSpeed">Speed</th><th>Direction</th><th>State</th></tr></thead>
         <tbody id="tracks"><tr><td colspan="5" style="color:var(--muted)">Waiting for detections…</td></tr></tbody>
       </table>
     </div>
@@ -104,9 +104,9 @@
       <h2>System</h2>
       <div class="stats">
         <div class="stat"><div class="v g" id="stFps">–</div><div class="k">FPS (render)</div></div>
-        <div class="stat"><div class="v c" id="stActive">0</div><div class="k">Active tracks</div></div>
-        <div class="stat"><div class="v y" id="stSeen">0</div><div class="k">Unique vehicles</div></div>
-        <div class="stat"><div class="v" id="stStates">0</div><div class="k">Tracked states (bounded)</div></div>
+        <div class="stat"><div class="v c" id="stActive">0</div><div class="k" id="lblActive">Active tracks</div></div>
+        <div class="stat"><div class="v y" id="stSeen">0</div><div class="k" id="lblSeen">Unique vehicles</div></div>
+        <div class="stat"><div class="v" id="stStates">0</div><div class="k" id="lblStates">Tracked states (bounded)</div></div>
       </div>
       <canvas id="spark" width="300" height="56" aria-label="Active vehicle count history"></canvas>
       <div style="font-size:11.5px;color:var(--muted);margin-top:6px">Active vehicles over time</div>
@@ -141,6 +141,39 @@
       <div class="row" id="backRow" style="display:none">
         <button id="backBtn">↺ Back to default demo</button>
       </div>
+    </div>
+
+    <div class="panel">
+      <h2>📡 Live highway camera</h2>
+      <label>Official open-data camera</label>
+      <select id="liveCam" aria-label="Live camera source">
+        <optgroup label="Hong Kong — Transport Department (refresh ~60s)">
+          <option value="hk_h429" selected>Aberdeen Praya Road [H429F]</option>
+          <option value="hk_h210">Aberdeen Tunnel – Wan Chai Side [H210F]</option>
+          <option value="hk_h421">Aberdeen Tunnel – Aberdeen Side [H421F]</option>
+        </optgroup>
+        <optgroup label="Canada — DriveBC, British Columbia">
+          <option value="bc_749">Herd Road – North</option>
+          <option value="bc_331">Prest Road – East</option>
+          <option value="bc_1071">Balfour Ferry Approach – SW</option>
+        </optgroup>
+        <optgroup label="USA — Caltrans, California">
+          <option value="ca_c020">SR-20 at SR-1, Fort Bragg (C020)</option>
+          <option value="ca_c007e">SR-20 West of US-101 – East (C007)</option>
+          <option value="ca_c007w">SR-20 West of US-101 – West (C007)</option>
+        </optgroup>
+        <optgroup label="Finland — Digitraffic (refresh ~10 min)">
+          <option value="fi_301">Road 51, Inkoo (C0150301)</option>
+          <option value="fi_302">Road 51, Inkoo (C0150302)</option>
+          <option value="fi_309">Road 51, Inkoo (C0150309)</option>
+        </optgroup>
+      </select>
+      <div id="liveCredit" style="font-size:11.5px;color:var(--muted);margin-top:8px;line-height:1.5"></div>
+      <div class="row">
+        <button id="liveBtn" class="primary">▶ Start live camera</button>
+        <button id="refreshLiveBtn" style="display:none">↻ Refresh frame</button>
+      </div>
+      <div id="liveStatus" style="font-size:12.5px;color:var(--muted);margin-top:10px;line-height:1.5">Real snapshots from official highway cameras — detection runs on each new frame. Snapshot feeds have no continuous tracking/speed; use Upload for that.</div>
     </div>
 
     <div class="panel">
@@ -337,6 +370,7 @@ function step(now){
   simT += dt/1000;
   frame++;
   if (mode === 'video'){ stepVideo(); return; }
+  if (mode === 'live'){ stepLive(); return; }
   if (vehicles.length < cfg.density) spawn(false);  // one attempt per frame: a while-loop here can deadlock when all entry lanes are blocked
   // Car-following: move leaders first, followers match speed and keep a gap
   // (prevents vehicles driving through each other when speeds differ).
@@ -374,12 +408,7 @@ function step(now){
     '  Det:' + lastDetections + '  q to quit (real app)';
   if (frame % 15 === 0) updatePanel(active);
 }
-function updatePanel(active){
-  document.getElementById('stFps').textContent = fpsEma.toFixed(0);
-  document.getElementById('stActive').textContent = active;
-  document.getElementById('stSeen').textContent = seen.size;
-  document.getElementById('stStates').textContent = tracks.size;
-  history.push(active); if (history.length > 90) history.shift();
+function drawSpark(){
   const sc = document.getElementById('spark'), sctx = sc.getContext('2d');
   sctx.clearRect(0,0,sc.width,sc.height);
   sctx.strokeStyle = '#2ee59d'; sctx.lineWidth = 2; sctx.beginPath();
@@ -388,6 +417,14 @@ function updatePanel(active){
     i ? sctx.lineTo(x,y) : sctx.moveTo(x,y);
   });
   sctx.stroke();
+}
+function updatePanel(active){
+  document.getElementById('stFps').textContent = fpsEma.toFixed(0);
+  document.getElementById('stActive').textContent = active;
+  document.getElementById('stSeen').textContent = seen.size;
+  document.getElementById('stStates').textContent = tracks.size;
+  history.push(active); if (history.length > 90) history.shift();
+  drawSpark();
   const rows = [...tracks.values()]
     .filter(t => t.hits >= 3)
     .sort((a,b)=>b.speed-a.speed).slice(0,7)
@@ -481,12 +518,12 @@ function stepVideo(){
     lastDetectStart = performance.now(); lastDetectMediaT = v.currentTime;
     detecting = true;
     const src = v, rect = drawRect, mediaT = v.currentTime;
-    const scale = Math.min(1, 640 / rect.dw);
-    detCanvas.width = Math.max(1, Math.round(rect.dw * scale));
-    detCanvas.height = Math.max(1, Math.round(rect.dh * scale));
+    const scale = Math.min(1, 640 / src.videoWidth);
+    detCanvas.width = Math.max(1, Math.round(src.videoWidth * scale));
+    detCanvas.height = Math.max(1, Math.round(src.videoHeight * scale));
     detCanvas.getContext('2d').drawImage(src, 0, 0, detCanvas.width, detCanvas.height);
     const dw0 = detCanvas.width, dh0 = detCanvas.height;
-    detector.detect(detCanvas).then(preds => {
+    detector.detect(detCanvas, 20, 0.25).then(preds => {
       detecting = false;
       if (mode !== 'video' || src !== videoEl || !rect) return;
       const sx = rect.dw / dw0, sy = rect.dh / dh0;
@@ -536,12 +573,175 @@ function backToDefault(){
   if (objectUrl){ URL.revokeObjectURL(objectUrl); objectUrl = null; }
   mode = 'sim'; vehicles = []; tracks.clear(); seen.clear(); nextId = 1;
   frame = 0; simT = 0; history = []; detecting = false; lastDetectStart = 0; lastDetectMediaT = -1;
+  liveLoading = false; liveDetections = [];
+  document.getElementById('liveBtn').textContent = '▶ Start live camera';
+  document.getElementById('refreshLiveBtn').style.display = 'none';
+  document.getElementById('lblActive').textContent = 'Active tracks';
+  document.getElementById('lblSeen').textContent = 'Unique vehicles';
+  document.getElementById('lblStates').textContent = 'Tracked states (bounded)';
+  document.getElementById('thSpeed').textContent = 'Speed';
+  setLiveStatus('Real snapshots from official highway cameras — detection runs on each new frame. Snapshot feeds have no continuous tracking/speed; use Upload for that.');
   document.getElementById('modeBadge').innerHTML = '⚠ Simulated feed · <b>not webcam inference</b>';
   document.getElementById('backRow').style.display = 'none';
   document.getElementById('gallery').innerHTML =
     '<div class="empty">No overspeeding vehicles yet.<br>Lower the limit slider to trigger one.</div>';
   setVideoStatus('Default simulated demo is running. Upload a video to switch the source — the detector model downloads on first use.');
   for (let i=0;i<cfg.density;i++) spawn(true);
+}
+
+// --- live mode: official open-data highway camera snapshots + detection ---
+// Snapshot cameras (60s-10min cadence) support per-frame detection/counts
+// only — no tracking or speed, and the UI says so wherever live data shows.
+const LIVE_CAMS = {
+  hk_h429: { short:'Hong Kong', name:'Aberdeen Praya Road [H429F]', interval:60000, url:'https://tdcctv.data.one.gov.hk/H429F.JPG', credit:'Imagery: Transport Department, HKSAR — via DATA.GOV.HK' },
+  hk_h210: { short:'Hong Kong', name:'Aberdeen Tunnel – Wan Chai Side [H210F]', interval:60000, url:'https://tdcctv.data.one.gov.hk/H210F.JPG', credit:'Imagery: Transport Department, HKSAR — via DATA.GOV.HK' },
+  hk_h421: { short:'Hong Kong', name:'Aberdeen Tunnel – Aberdeen Side [H421F]', interval:60000, url:'https://tdcctv.data.one.gov.hk/H421F.JPG', credit:'Imagery: Transport Department, HKSAR — via DATA.GOV.HK' },
+  bc_749:  { short:'DriveBC (BC)', name:'Herd Road – North', interval:60000, url:'https://www.drivebc.ca/images/749.jpg', credit:'© Province of British Columbia — DriveBC (Open Government Licence – BC)' },
+  bc_331:  { short:'DriveBC (BC)', name:'Prest Road – East', interval:60000, url:'https://www.drivebc.ca/images/331.jpg', credit:'© Province of British Columbia — DriveBC (Open Government Licence – BC)' },
+  bc_1071: { short:'DriveBC (BC)', name:'Balfour Ferry Approach – SW', interval:60000, url:'https://www.drivebc.ca/images/1071.jpg', credit:'© Province of British Columbia — DriveBC (Open Government Licence – BC)' },
+  ca_c020: { short:'Caltrans (California)', name:'SR-20 at SR-1, Fort Bragg (C020)', interval:60000, url:'https://cwwp2.dot.ca.gov/data/d1/cctv/image/sr20atsr1lookingeastc020/sr20atsr1lookingeastc020.jpg', credit:'Imagery: California Department of Transportation (Caltrans)' },
+  ca_c007e:{ short:'Caltrans (California)', name:'SR-20 West of US-101 – East (C007)', interval:60000, url:'https://cwwp2.dot.ca.gov/data/d1/cctv/image/sr20westofus101lookingeastc007/sr20westofus101lookingeastc007.jpg', credit:'Imagery: California Department of Transportation (Caltrans)' },
+  ca_c007w:{ short:'Caltrans (California)', name:'SR-20 West of US-101 – West (C007)', interval:60000, url:'https://cwwp2.dot.ca.gov/data/d1/cctv/image/sr20westofus101lookingwestc007/sr20westofus101lookingwestc007.jpg', credit:'Imagery: California Department of Transportation (Caltrans)' },
+  fi_301:  { short:'Digitraffic (Finland)', name:'Road 51, Inkoo (C0150301)', interval:180000, url:'https://weathercam.digitraffic.fi/C0150301.jpg', credit:'Imagery: Fintraffic Digitraffic (CC BY 4.0)' },
+  fi_302:  { short:'Digitraffic (Finland)', name:'Road 51, Inkoo (C0150302)', interval:180000, url:'https://weathercam.digitraffic.fi/C0150302.jpg', credit:'Imagery: Fintraffic Digitraffic (CC BY 4.0)' },
+  fi_309:  { short:'Digitraffic (Finland)', name:'Road 51, Inkoo (C0150309)', interval:180000, url:'https://weathercam.digitraffic.fi/C0150309.jpg', credit:'Imagery: Fintraffic Digitraffic (CC BY 4.0)' },
+};
+let liveSourceId = 'hk_h429', liveImg = null, liveOid = null, liveLoading = false,
+    nextPollAt = 0, liveDetections = [], liveDrawRect = null, liveFrameTime = '',
+    liveFrames = 0, liveTotalDetections = 0;
+
+function setLiveStatus(msg, cls){
+  const el = document.getElementById('liveStatus');
+  el.textContent = msg; el.style.color = cls === 'err' ? 'var(--red)' : cls === 'ok' ? 'var(--green)' : '';
+}
+function updateLiveCredit(){
+  const cam = LIVE_CAMS[liveSourceId];
+  if (cam) document.getElementById('liveCredit').textContent =
+    cam.credit + ` · polls every ~${cam.interval/1000}s (source cadence varies)`;
+}
+function containRect(mw, mh){
+  const vr = mw / mh;
+  let dw = W, dh = W / vr, dx = 0, dy = (H - dh) / 2;
+  if (dh > H){ dh = H; dw = H * vr; dx = (W - dw) / 2; dy = 0; }
+  return { dx, dy, dw, dh };
+}
+async function fetchLiveFrame(){
+  const camId = liveSourceId, cam = LIVE_CAMS[camId];
+  liveLoading = true;
+  try {
+    const resp = await fetch(cam.url, { cache: 'no-store' });
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    const lm = resp.headers.get('Last-Modified');
+    const blob = await resp.blob();
+    const oid = URL.createObjectURL(blob);
+    const img = new Image();
+    await new Promise((res, rej) => { img.onload = res; img.onerror = () => rej(new Error('image decode failed')); img.src = oid; });
+    if (mode !== 'live' || liveSourceId !== camId){ URL.revokeObjectURL(oid); return; }
+    if (liveOid) URL.revokeObjectURL(liveOid);
+    liveImg = img; liveOid = oid; liveDetections = [];
+    liveFrameTime = lm ? new Date(lm).toLocaleTimeString() : new Date().toLocaleTimeString();
+    liveFrames++;
+    nextPollAt = performance.now() + cam.interval;
+    setLiveStatus('Live frame ' + liveFrameTime + ' — detecting vehicles…');
+    runLiveDetection();
+  } catch (e) {
+    console.error(e);
+    if (mode === 'live') setLiveStatus(`Live fetch failed (${e.message}). Retrying in 15s…`, 'err');
+    nextPollAt = performance.now() + 15000;
+  } finally {
+    if (liveSourceId === camId) liveLoading = false;
+  }
+}
+async function runLiveDetection(){
+  if (!detector || !liveImg) return;
+  const img = liveImg, rect = containRect(img.naturalWidth, img.naturalHeight);
+  const scale = Math.min(1, 640 / img.naturalWidth);
+  detCanvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+  detCanvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+  detCanvas.getContext('2d').drawImage(img, 0, 0, detCanvas.width, detCanvas.height);
+  const dw0 = detCanvas.width, dh0 = detCanvas.height;
+  let preds;
+  try { preds = await detector.detect(detCanvas, 20, 0.25); } catch (e) { console.error(e); return; }
+  if (mode !== 'live' || img !== liveImg) return;
+  const sx = rect.dw / dw0, sy = rect.dh / dh0;
+  liveDetections = preds
+    .filter(p => VEHICLE_CLASSES.includes(p.class) && p.score >= 0.30)
+    .map(p => { const [x,y,w,h] = p.bbox;
+      return { box: [rect.dx + x*sx, rect.dy + y*sy, rect.dx + (x+w)*sx, rect.dy + (y+h)*sy], cls: p.class, conf: p.score }; });
+  liveTotalDetections += liveDetections.length;
+  updateLivePanel();
+  setLiveStatus(`Live frame ${liveFrameTime} · ${liveDetections.length} vehicle(s) detected`, 'ok');
+}
+function updateLivePanel(){
+  document.getElementById('stActive').textContent = liveDetections.length;
+  document.getElementById('stSeen').textContent = liveTotalDetections;
+  document.getElementById('stStates').textContent = liveFrames;
+  history.push(liveDetections.length); if (history.length > 90) history.shift();
+  drawSpark();
+  const rows = [...liveDetections].sort((a,b)=>b.conf-a.conf)
+    .map((d,i) => '<tr><td>' + (i+1) + '</td><td>' + d.cls + '</td><td>' + Math.round(d.conf*100) +
+      '%</td><td>—</td><td>live snapshot</td></tr>').join('');
+  document.getElementById('tracks').innerHTML =
+    rows || '<tr><td colspan="5" style="color:var(--muted)">No vehicles detected in latest live frame</td></tr>';
+}
+function drawLiveDetections(){
+  for (const d of liveDetections){
+    const [l,t,r,b] = d.box;
+    ctx.strokeStyle = '#2ee59d'; ctx.lineWidth = 2;
+    ctx.strokeRect(l, t, r-l, b-t);
+    if (cfg.labels){
+      const label = d.cls + ' ' + Math.round(d.conf*100) + '%';
+      ctx.font = 'bold 12px Consolas,monospace';
+      const w = ctx.measureText(label).width + 10;
+      ctx.fillStyle = 'rgba(6,40,28,.88)';
+      ctx.fillRect(l, Math.max(2, t-20), w, 17);
+      ctx.fillStyle = '#fff'; ctx.fillText(label, l+5, Math.max(14, t-7));
+    }
+  }
+}
+function stepLive(){
+  if (!liveLoading && performance.now() >= nextPollAt) fetchLiveFrame();
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+  if (liveImg){
+    liveDrawRect = containRect(liveImg.naturalWidth, liveImg.naturalHeight);
+    ctx.drawImage(liveImg, liveDrawRect.dx, liveDrawRect.dy, liveDrawRect.dw, liveDrawRect.dh);
+    drawLiveDetections();
+  } else {
+    ctx.fillStyle = '#93a5c4'; ctx.font = '16px Segoe UI,system-ui';
+    ctx.fillText('Loading live camera frame…', W/2 - 130, H/2);
+  }
+  const cam = LIVE_CAMS[liveSourceId];
+  document.getElementById('hud').textContent =
+    'FPS:' + fpsEma.toFixed(1) + '  Vehicles:' + liveDetections.length +
+    '  Frames:' + liveFrames + '  ' + (cam ? cam.short : '') + (liveFrameTime ? '  · frame ' + liveFrameTime : '');
+  if (frame % 15 === 0) document.getElementById('stFps').textContent = fpsEma.toFixed(0);
+}
+function startLive(){
+  const cam = LIVE_CAMS[liveSourceId];
+  if (!cam) return;
+  mode = 'live'; vehicles = []; tracks.clear(); seen.clear(); nextId = 1; history = [];
+  liveDetections = []; liveTotalDetections = 0; liveFrames = 0; liveLoading = false;
+  nextPollAt = 0; liveFrameTime = '';
+  if (liveOid){ URL.revokeObjectURL(liveOid); liveOid = null; }
+  liveImg = null; liveDrawRect = null;
+  document.getElementById('modeBadge').innerHTML = '📡 Live camera · <b>' + cam.short + ' snapshot</b>';
+  document.getElementById('backRow').style.display = 'flex';
+  document.getElementById('liveBtn').textContent = '⏹ Stop live camera';
+  document.getElementById('refreshLiveBtn').style.display = '';
+  document.getElementById('lblActive').textContent = 'Vehicles in frame';
+  document.getElementById('lblSeen').textContent = 'Detections (cumulative)';
+  document.getElementById('lblStates').textContent = 'Live frames received';
+  document.getElementById('thSpeed').textContent = 'Confidence';
+  document.getElementById('stActive').textContent = '0';
+  document.getElementById('stSeen').textContent = '0';
+  document.getElementById('stStates').textContent = '0';
+  document.getElementById('tracks').innerHTML =
+    '<tr><td colspan="5" style="color:var(--muted)">Waiting for live frame…</td></tr>';
+  updateLiveCredit();
+  setLiveStatus('Connecting to ' + cam.name + '…');
+  loadDetector()
+    .then(() => { if (mode === 'live'){ setLiveStatus('Detector ready — waiting for live frame…'); if (liveImg) runLiveDetection(); } })
+    .catch(() => { if (mode === 'live') setLiveStatus('Detector failed to load — live frame shows without boxes. Check connection and restart the camera.', 'err'); });
 }
 
 // controls
@@ -557,7 +757,7 @@ $('pauseBtn').addEventListener('click', ()=>{
   if (mode === 'video' && videoEl){ paused ? videoEl.pause() : videoEl.play().catch(()=>{}); }
 });
 $('resetBtn').addEventListener('click', ()=>{
-  if (mode === 'video'){ backToDefault(); return; }
+  if (mode === 'video' || mode === 'live'){ backToDefault(); return; }
   vehicles = []; tracks.clear(); seen.clear(); nextId = 1; frame = 0; simT = 0; history = [];
   document.getElementById('gallery').innerHTML =
     '<div class="empty">No overspeeding vehicles yet.<br>Lower the limit slider to trigger one.</div>';
@@ -567,6 +767,16 @@ document.getElementById('videoFile').addEventListener('change', e => {
   handleVideoFile(e.target.files[0]); e.target.value = '';
 });
 document.getElementById('backBtn').addEventListener('click', backToDefault);
+document.getElementById('liveCam').addEventListener('change', e => {
+  liveSourceId = e.target.value; updateLiveCredit();
+  if (mode === 'live') startLive();
+});
+document.getElementById('liveBtn').addEventListener('click', () => {
+  if (mode === 'live') backToDefault(); else startLive();
+});
+document.getElementById('refreshLiveBtn').addEventListener('click', () => {
+  if (mode === 'live' && !liveLoading){ nextPollAt = 0; setLiveStatus('Refreshing frame…'); }
+});
 const dz = document.getElementById('dropzone');
 ['dragenter','dragover'].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('over'); }));
 ['dragleave','drop'].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('over'); }));
@@ -575,6 +785,7 @@ document.addEventListener('drop', e => {
   if (f) handleVideoFile(f);
 });
 
+updateLiveCredit();
 for (let i=0;i<cfg.density;i++) spawn(true);  // default demo runs on load
 requestAnimationFrame(step);
 </script>
